@@ -14,14 +14,23 @@ const uc = $('ui'), u = uc.getContext('2d');
 let ROT = false;
 const PX = e => ROT ? e.clientY : e.clientX, PY = e => ROT ? window.innerWidth - e.clientX : e.clientY;   // 화면 좌표 → 판 좌표
 
+let VW0 = 0, VH0 = 0;
 function resize() {
+  if ($('nickpad') && !$('nickpad').hidden) return;          // 이름을 적는 동안은 자판 때문에 화면 크기가 바뀌어도 그대로 둔다
+  VW0 = window.innerWidth; VH0 = window.innerHeight;
   UD = Math.min(3, window.devicePixelRatio || 1);
   ROT = window.innerHeight > window.innerWidth && (window.matchMedia('(pointer:coarse)').matches || /[?&]rot=1/.test(location.search)); const st = $('stage'); st.className = ROT ? 'rot' : '';   // 세로로 든 폰은 화면을 돌려 가로로
   W = st.offsetWidth; H = st.offsetHeight; SL = 0;
   cv.width = Math.ceil(W * D); cv.height = Math.ceil(H * D); g.imageSmoothingEnabled = false;
   uc.width = Math.round(W * UD); uc.height = Math.round(H * UD);
+  $('nick').readOnly = ROT;          // 돌려 놓은 화면에서는 자판이 옆으로 뜨므로 이름은 세로 입력판에서 받는다
 }
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200)); resize();
+// 폰을 돌린 직후에는 화면 크기가 늦게 바뀌는 브라우저가 있어, 달라졌는지 계속 확인한다
+setInterval(() => { if (window.innerWidth !== VW0 || window.innerHeight !== VH0) resize(); }, 250);
+if (window.matchMedia) { const mq = window.matchMedia('(orientation: portrait)'), f = () => setTimeout(resize, 60); if (mq.addEventListener) mq.addEventListener('change', f); else if (mq.addListener) mq.addListener(f); }
+// 자판이 올라오며 밀린 화면을 제자리로
+const unscroll = () => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
 
 /* ---------- 작은 도구 ---------- */
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -2066,6 +2075,11 @@ function openCreator() {
   $('start').style.display = 'none'; $('cc').style.display = 'block'; ccFill(); clearInterval(ccT); ccT = setInterval(ccDraw, 110); ccDraw();
 }
 $('nick').addEventListener('input', () => { $('ccname').textContent = $('nick').value.trim() || '학생'; });
+function nickOpen() { const p = $('nickpad'), i = $('nickin'); p.hidden = false; i.value = $('nick').value; i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {} }
+function nickClose() { const p = $('nickpad'), i = $('nickin'); if (p.hidden) return; $('nick').value = i.value.trim().slice(0, 8); i.blur(); p.hidden = true; $('ccname').textContent = $('nick').value || '학생'; unscroll(); setTimeout(() => { unscroll(); resize(); }, 350); resize(); }
+$('nick').addEventListener('click', () => { if (ROT) nickOpen(); });
+$('nick').addEventListener('blur', () => setTimeout(unscroll, 100));
+$('nickpad').addEventListener('submit', e => { e.preventDefault(); nickClose(); });
 $('reroll').addEventListener('click', () => { if (S.ch.rr > 0) { S.ch.rr--; S.ch.tr = rollTraits(); ccFill(); } });
 $('ccgo').addEventListener('click', () => { S.ch.name = $('nick').value.trim() || '학생'; clearInterval(ccT); $('cc').style.display = 'none'; newGame(); });
 function nextStudent() {                                // 죽으면 같은 층의 다른 학생이 된다: 이름만 남고 나머지는 새로 정해진다

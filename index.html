@@ -182,15 +182,22 @@ button.pr p{font-weight:600}
 #ccv{position:static;width:144px;height:240px;flex:0 0 auto;image-rendering:pixelated}
 #ccname{font-size:20px;font-weight:800;letter-spacing:-.5px}
 #ccmajor{font-size:12px;color:var(--sub)}
-#cc .ccr{position:absolute;left:36%;right:0;top:0;bottom:0;overflow-y:auto;padding:12px 26px 14px 22px}
+#cc .ccr{position:absolute;left:36%;right:0;top:0;bottom:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;padding:12px 26px 14px 22px}
 #cc h2{margin:0 0 4px;font-size:15px;font-weight:700}
 #cc .f{display:grid;grid-template-columns:58px 1fr;align-items:center;gap:10px;min-height:40px;border-bottom:1px solid var(--line)}
-#cc .row2{display:flex;align-items:center;gap:16px}
+#cc .row2{display:flex;align-items:center;gap:10px}
 #cc .sep{width:1px;height:20px;background:var(--line)}
 #cc .f>span{font-size:12px;color:var(--sub)}
-#nick{width:100%;height:34px;border:1px solid var(--line);border-radius:4px;background:#fff;padding:0 10px;font:600 15px Pretendard,sans-serif;color:var(--ink)}
-#cc .opts{display:flex;flex-wrap:wrap;gap:6px;padding:5px 0}
-#cc .opts button{height:30px;padding:0 11px;border:1px solid var(--line);border-radius:4px;background:none;font:500 13px Pretendard,sans-serif;color:var(--ink)}
+#nick{width:100%;height:34px;border:1px solid var(--line);border-radius:4px;background:#fff;padding:0 10px;font:600 16px Pretendard,sans-serif;color:var(--ink)}
+#nickpad{position:fixed;inset:0;z-index:60;background:var(--paper);padding:calc(env(safe-area-inset-top,0px) + 28px) 20px 20px;touch-action:manipulation}
+#nickpad[hidden]{display:none}
+#nickpad label{display:block;font:700 15px Pretendard,sans-serif;color:var(--ink);margin-bottom:10px}
+#nickpad .row{display:flex;gap:8px}
+#nickin{flex:1;min-width:0;height:48px;border:1px solid var(--line);border-radius:6px;background:#fff;padding:0 12px;font:600 18px Pretendard,sans-serif;color:var(--ink);user-select:text;-webkit-user-select:text}
+#nickpad button{flex:none;height:48px;padding:0 20px;border:0;border-radius:6px;background:var(--ink);color:#fff;font:700 16px Pretendard,sans-serif}
+#nickpad p{margin:12px 0 0;font:500 13px/1.5 Pretendard,sans-serif;color:var(--sub);word-break:keep-all}
+#cc .opts{display:flex;flex-wrap:wrap;gap:5px;padding:5px 0}
+#cc .opts button{height:30px;padding:0 8px;white-space:nowrap;border:1px solid var(--line);border-radius:4px;background:none;font:500 13px Pretendard,sans-serif;color:var(--ink)}
 #cc .opts button.on{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:700}
 #cc .sw{display:flex;gap:9px}
 #cc .sw button{width:24px;height:24px;border-radius:50%;border:1px solid rgba(34,38,43,.25);padding:0}
@@ -206,7 +213,7 @@ button.pr p{font-weight:600}
 #traits li span{color:var(--sub)}
 #traits li.neg i,#traits li.neg b{color:#b5482f}
 #traits li i{font-style:normal;font-weight:800}
-#ccgo{margin-top:10px;width:100%;height:44px;border:0;border-radius:4px;background:var(--ink);color:var(--paper);font:700 15px Pretendard,sans-serif}
+#ccgo{margin-top:10px;width:100%;height:44px;border:0;border-radius:4px;background:var(--ink);color:var(--paper);font:700 15px Pretendard,sans-serif;position:sticky;bottom:0;box-shadow:0 0 0 14px var(--paper)}
 </style>
 <div id="cc">
   <div class="ccl"><canvas id="ccv"></canvas><div id="ccname"></div><div id="ccmajor"></div></div>
@@ -224,7 +231,7 @@ button.pr p{font-weight:600}
   <div class="tl">
     <h1>휴강</h1>
     <div class="when">2021년 3월, 시흥 정왕동</div>
-    <p>사전 빌드 0.18. 가로 화면 전용입니다.</p>
+    <p>사전 빌드 0.19. 가로 화면 전용입니다.</p>
     <small id="credit2"></small>
   </div>
   <div class="tr">
@@ -240,6 +247,12 @@ button.pr p{font-weight:600}
 </div></div>
 
 </div>
+
+<form id="nickpad" hidden>
+  <label for="nickin">닉네임</label>
+  <div class="row"><input id="nickin" maxlength="8" placeholder="8자까지" autocomplete="off" enterkeyhint="done"><button type="submit">확인</button></div>
+  <p>이름을 적는 동안만 화면이 세로로 바뀝니다. 확인을 누르면 게임 화면으로 돌아갑니다.</p>
+</form>
 
 <script src="game.js"></script>
 </body>

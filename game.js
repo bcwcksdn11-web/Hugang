@@ -58,6 +58,76 @@ function distLine(px, py, P) {
   return m;
 }
 
+/* ---------- 효과음 ----------
+   소리 파일 없이 그 자리에서 합성한다. 브라우저가 첫 터치 전에는 소리를 막으므로 첫 터치 때 켠다. */
+const OPT = (() => { try { return Object.assign({ snd: 1 }, JSON.parse(localStorage.getItem('hugang-opt') || '{}')); } catch (e) { return { snd: 1 }; } })();
+const optSave = () => { try { localStorage.setItem('hugang-opt', JSON.stringify(OPT)); } catch (e) { /* 저장소를 못 쓰면 이번 접속 동안만 */ } };
+const AU = { c: null, out: null, nb: null };
+function auOn() {
+  if (!OPT.snd) return null;
+  if (!AU.c) {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; try { AU.c = new AC(); } catch (e) { return null; }
+    AU.out = AU.c.createGain(); AU.out.gain.value = 0.6; AU.out.connect(AU.c.destination);
+    const n = AU.c.sampleRate, b = AU.c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; AU.nb = b;
+  }
+  if (AU.c.state === 'suspended') AU.c.resume();
+  return AU.c;
+}
+window.addEventListener('pointerdown', auOn, true); window.addEventListener('keydown', auOn, true);
+function tone(type, f0, f1, dur, vol, at, lp) {
+  const c = AU.c; if (!c) return; const t = c.currentTime + (at || 0), o = c.createOscillator(), gn = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(vol, t + 0.008); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let n = o; if (lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); n = f; }
+  n.connect(gn); gn.connect(AU.out); o.start(t); o.stop(t + dur + 0.03);
+}
+function hiss(dur, vol, f0, f1, at, kind, q) {
+  const c = AU.c; if (!c) return; const t = c.currentTime + (at || 0), s = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain();
+  s.buffer = AU.nb; s.loop = true; f.type = kind || 'bandpass'; f.Q.value = q || 1; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(vol, t + 0.006); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(gn); gn.connect(AU.out); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.03);
+}
+const rnd = () => Math.random();
+const SFX = {
+  step: v => { hiss(0.045, 0.09 * v, 750 + rnd() * 250, 260, 0, 'lowpass'); tone('sine', 95, 60, 0.04, 0.05 * v); },
+  swing: () => hiss(0.17, 0.24, 500, 2600, 0, 'bandpass', 1.5),
+  hitWood: () => { tone('triangle', 240, 110, 0.09, 0.45); hiss(0.05, 0.35, 1500, 400); },
+  hitMetal: () => { tone('square', 1100, 700, 0.06, 0.07); tone('sine', 150, 60, 0.12, 0.5); hiss(0.04, 0.3, 3000, 900); },
+  hitBlade: () => { hiss(0.09, 0.4, 3500, 1200); tone('sine', 160, 70, 0.08, 0.3); },
+  shove: () => { hiss(0.1, 0.35, 350, 120, 0, 'lowpass'); tone('sine', 110, 60, 0.1, 0.3); },
+  groan: v => tone('sawtooth', 85 + rnd() * 25, 62, 0.55 + rnd() * 0.3, 0.13 * v, 0, 500),
+  snarl: v => { tone('sawtooth', 175, 110, 0.28, 0.2 * v, 0, 900); hiss(0.25, 0.1 * v, 900, 500); },
+  bite: () => { hiss(0.05, 0.5, 2600, 900); hiss(0.06, 0.45, 2200, 700, 0.07); tone('sine', 120, 50, 0.16, 0.5); },
+  claw: () => { hiss(0.12, 0.4, 3000, 800); tone('sine', 130, 70, 0.1, 0.35); },
+  hurt: () => tone('sine', 240, 120, 0.16, 0.28, 0.05),
+  kill: () => { tone('sine', 110, 40, 0.3, 0.5); hiss(0.2, 0.25, 600, 150, 0.05, 'lowpass'); },
+  door: () => { tone('square', 120, 85, 0.07, 0.12, 0, 700); tone('sawtooth', 310, 430, 0.2, 0.045, 0.05, 1200); },
+  locked: () => { tone('square', 900, 900, 0.025, 0.09); tone('square', 900, 900, 0.025, 0.09, 0.09); },
+  open: () => hiss(0.09, 0.2, 2400, 900),
+  pick: () => tone('triangle', 620, 880, 0.07, 0.15),
+  put: () => tone('triangle', 520, 340, 0.07, 0.13),
+  equip: () => { hiss(0.05, 0.2, 1800, 3000); tone('triangle', 420, 640, 0.07, 0.15, 0.03); },
+  brk: () => { hiss(0.22, 0.5, 3200, 400); tone('square', 220, 60, 0.2, 0.18); },
+  shot: () => { hiss(0.3, 0.9, 2200, 150, 0, 'lowpass'); tone('square', 170, 40, 0.14, 0.4); },
+  nail: () => { hiss(0.05, 0.5, 3500, 1500); tone('square', 320, 90, 0.05, 0.22); },
+  sling: () => { tone('triangle', 520, 190, 0.09, 0.25); hiss(0.06, 0.15, 2500, 4000); },
+  throw: () => hiss(0.14, 0.2, 700, 2200, 0, 'bandpass', 1.5),
+  sms: () => { for (let i = 0; i < 6; i++) tone('square', i % 2 ? 1050 : 850, i % 2 ? 1050 : 850, 0.14, 0.1, i * 0.16); },
+  ui: () => tone('sine', 560, 560, 0.035, 0.09),
+  eat: () => { hiss(0.05, 0.3, 1800, 700); hiss(0.05, 0.3, 1600, 600, 0.14); },
+  drink: () => { tone('sine', 260, 420, 0.08, 0.16); tone('sine', 240, 400, 0.08, 0.16, 0.16); },
+  stairs: () => { for (let i = 0; i < 4; i++) { hiss(0.05, 0.14, 800, 260, i * 0.17, 'lowpass'); tone('sine', 100, 60, 0.04, 0.07, i * 0.17); } },
+  die: () => tone('sine', 220, 45, 0.9, 0.4),
+  drag: () => hiss(0.35, 0.28, 220, 140, 0, 'lowpass'),
+  shutter: () => { hiss(0.5, 0.4, 1200, 300); tone('square', 90, 70, 0.4, 0.12, 0, 400); },
+  call: () => { tone('sine', 440, 440, 0.4, 0.1); tone('sine', 480, 480, 0.4, 0.1); tone('sine', 440, 440, 0.4, 0.1, 0.9); tone('sine', 480, 480, 0.4, 0.1, 0.9); },
+};
+function sfx(k, v) { if (!OPT.snd || !AU.c || AU.c.state !== 'running') return; const f = SFX[k]; if (f) try { f(v == null ? 1 : v); } catch (e) { /* 소리는 실패해도 게임에 지장 없다 */ } }
+/* 조사: 받침에 따라 고른다 */
+const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : /[lmnLMN013678]$/.test(w) ? 4 : 0; };
+const iga = w => w + (jong(w) ? '이' : '가');
+const ro = w => { const j = jong(w); return w + (j && j !== 8 ? '으로' : '로'); };
+
 /* ---------- 지도 자료 ---------- */
 const M = { areas: [], lines: [], roads: [], blds: [], pois: [], ext: null, credit: '' };
 const IX = { a: new Map(), l: new Map(), r: new Map(), b: new Map() };
@@ -189,7 +259,7 @@ function treesOf(cx, cy) {
 }
 
 /* ---------- 플레이어 ---------- */
-const pl = { x: 0, y: 0, dir: 1, step: 0, moving: false, run: false };
+const pl = { x: 0, y: 0, dir: 1, step: 0, moving: false, run: false, at: 0, atD: 0.3, atP: null, atW: '' };
 let TIP = null;
 function findSpawn() {
   const tip = TIP || M.blds[0];
@@ -251,8 +321,8 @@ window.addEventListener('pointerup', up); window.addEventListener('pointercancel
 function zoom(s) { zi = clamp(zi + s, 0, ZS.length - 1); zoomTo = ZS[zi] / D; }
 cv.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
 $('run').addEventListener('click', () => { pl.run = !pl.run; $('run').className = pl.run ? 'rb on' : 'rb'; });
-$('look').addEventListener('click', () => { flat = !flat; $('look').className = flat ? 'rb on' : 'rb'; });
-$('mapb').addEventListener('click', () => toggleMap());
+$('look').addEventListener('click', () => { flat = !flat; $('look').className = flat ? 'tb on' : 'tb'; });
+$('mapb').addEventListener('click', () => { sfx('ui'); toggleMap(); });
 $('mapx').addEventListener('click', () => toggleMap());
 
 /* ---------- 화면 좌표 ---------- */
@@ -357,45 +427,83 @@ const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 &
 const C = { pants: hex('#2b2f3a'), shoe: hex('#ebe8e1'), jacket: hex('#27406a'), sleeve: hex('#e6decd'), skin: hex('#e2b895'), hood: hex('#8d9299'), pack: hex('#3b4034'), hair: hex('#1d1b1c'), mask: hex('#f3f4f2'), eye: hex('#2a2420'), rib: hex('#1c2f50') };
 let HAIR = 0;
 const CZ = { pants: hex('#3a3d42'), shoe: hex('#8f8a80'), jacket: hex('#5d6658'), sleeve: hex('#9b988c'), skin: hex('#a3b39c'), hood: hex('#6f736f'), pack: hex('#3b4034'), hair: hex('#1d1b1c'), mask: hex('#a9584a'), eye: hex('#5a1512'), rib: hex('#4a5048') };
-function bodyBoxes(ph, mode, zk) {
-  const P = zk ? CZ : C;
-  const A = mode === 2 ? 0.36 : mode === 1 ? 0.24 : 0, s = Math.sin(ph) * A, c = Math.cos(ph), bob = mode ? Math.abs(c) * 0.025 : 0, lean = zk ? 0.1 : mode === 2 ? 0.06 : 0, B = [];
+/* 손에 든 것의 생김새: [분류, 자루 색, 머리 색] */
+const WVIS = {
+  bat: ['long', '#b4bbc2', '#b4bbc2'], pipe: ['long', '#9aa3ab'], crowbar: ['long', '#39424d', '#39424d'], shovel: ['long', '#a8845a', '#8d949b'], cue: ['long', '#c9a574'], golfclub: ['long', '#aab1b8', '#5b6169'], axe: ['long', '#a8845a', '#b5482f'], umbrella: ['long', '#2c3a5c'], guitar: ['long', '#7a5230', '#c9995c'], stand: ['long', '#d8d5cc', '#d8d5cc'],
+  hammer: ['short', '#a8845a', '#70777e'], baton: ['short', '#2b2f36'], wrench: ['short', '#9aa3ab', '#9aa3ab'], pan: ['short', '#2b2f36', '#2b2f36'], knife: ['short', '#cfd4d8'], scissors: ['short', '#cfd4d8'], cutter: ['short', '#e0b93c'], driver: ['short', '#d0552f'], dumbbell: ['short', '#3a3f46', '#3a3f46'], ext: ['short', '#b5362b', '#b5362b'],
+  pistol: ['gun', '#2b2f36'], nailgun: ['gun', '#d9a520'], slingshot: ['gun', '#8a6a44'], baseball: ['ball', '#f1efe9'],
+};
+function bodyBoxes(ph, mode, zk, pose, wp) {
+  const P = zk ? CZ : C, V = wp && WVIS[wp];
+  const A = mode === 2 ? 0.36 : mode === 1 ? 0.24 : 0, s = pose ? 0.12 : Math.sin(ph) * A, c = pose ? 0 : Math.cos(ph), B = [];
+  let bob = mode && !pose ? Math.abs(c) * 0.025 : 0, lean = zk ? 0.1 : mode === 2 ? 0.06 : 0, hd = 0;      // hd: 머리만 따로 내리는 양
   const add = (x, y, z, hx, hy, hz, col) => B.push([x, y, z, hx, hy, hz, col]);
+  const stick = (x, y, z, dy, dz, len, col, head) => {      // 손에서 뻗어 나가는 막대. 상자만 그릴 수 있어서 작은 토막을 줄지어 놓는다
+    const l = Math.hypot(dy, dz) || 1, uy = dy / l, uz = dz / l, n = Math.max(2, Math.ceil(len / 0.085)), st = len / n;
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) * st, tip = head && i >= n - 2; add(x, y + uy * t, z + uz * t, tip ? 0.075 : 0.042, Math.abs(uy) * st / 2 + (tip ? 0.06 : 0.036), Math.abs(uz) * st / 2 + (tip ? 0.06 : 0.036), hex(tip ? head : col)); }
+  };
+  const held = (x, y, z, dy, dz) => {                      // 손 위치와 방향을 받아 든 것을 그린다
+    if (!V) return; const k = V[0];
+    if (k === 'long') stick(x, y, z, dy, dz, wp === 'cue' || wp === 'pipe' ? 0.95 : 0.82, V[1], V[2]);
+    else if (k === 'short') stick(x, y, z, dy, dz, 0.4, V[1], V[2]);
+    else if (k === 'gun') { add(x, y + 0.09, z + 0.03, 0.035, 0.1, 0.04, hex(V[1])); add(x, y + 0.01, z - 0.04, 0.03, 0.035, 0.05, hex(V[1])); }
+    else add(x, y + 0.05, z + 0.02, 0.045, 0.045, 0.045, hex(V[1]));
+  };
+  /* 팔 자세: [위팔, 아래팔, 손] 상자 셋. 없으면 걷는 자세 그대로 */
+  let aR = null, aL = null, hR = null;
+  const fwd = (sd, y0, z0, dz) => [[sd * 0.265, y0, z0, 0.06, 0.13, 0.06], [sd * 0.25, y0 + 0.22, z0 - 0.03 + dz, 0.055, 0.1, 0.055], [sd * 0.25, y0 + 0.36, z0 - 0.05 + dz * 1.6, 0.05, 0.05, 0.045]];
+  if (zk) {
+    if (pose === 'w') { lean = -0.02; aR = [[0.275, 0.08, 1.4, 0.06, 0.08, 0.1], [0.27, 0.2, 1.58, 0.055, 0.08, 0.09], [0.27, 0.3, 1.7, 0.05, 0.05, 0.045]]; aL = aR.map(q => [-q[0], q[1], q[2], q[3], q[4], q[5]]); }
+    else if (pose === 'b') { lean = 0.3; hd = 0.1; bob = -0.04; aR = fwd(1, 0.18 + lean, 1.1, -0.04); aL = fwd(-1, 0.18 + lean, 1.1, -0.04); }
+    else if (pose === 'c') { lean = 0.2; aR = [[0.275, 0.2 + lean, 1.2, 0.06, 0.1, 0.08], [0.26, 0.38 + lean, 1.04, 0.055, 0.09, 0.09], [0.25, 0.5 + lean, 0.92, 0.05, 0.05, 0.045]]; aL = fwd(-1, 0.2 + lean, 1.2, 0); }
+    else { aR = fwd(1, 0.2 + lean, 1.2 + bob, 0); aL = fwd(-1, 0.2 + lean, 1.2 + bob, 0); for (const q of [aR, aL]) { q[0][2] += s * (q === aR ? 1 : -1) * 0.05; q[1][2] += s * (q === aR ? 1 : -1) * 0.08; q[2][2] += s * (q === aR ? 1 : -1) * 0.08; } }
+  } else if (pose) {
+    if (pose === 'a0' || pose === 't0') { lean = -0.03; aR = [[0.275, -0.03, 1.36, 0.06, 0.07, 0.1], [0.275, -0.1, 1.56, 0.055, 0.065, 0.1], [0.275, -0.14, 1.7, 0.05, 0.055, 0.045]]; hR = [0.275, -0.14, 1.74, -0.42, 0.9]; }
+    else if (pose === 'a1' || pose === 't1') { lean = 0.13; aR = fwd(1, 0.2 + lean, 1.24, 0); hR = [0.25, 0.6 + lean, 1.2, 0.97, -0.22]; }
+    else if (pose === 'a2') { lean = 0.16; aR = [[0.265, 0.16 + lean, 1.12, 0.06, 0.1, 0.09], [0.25, 0.32 + lean, 0.95, 0.055, 0.09, 0.09], [0.25, 0.42 + lean, 0.82, 0.05, 0.05, 0.045]]; hR = [0.25, 0.45 + lean, 0.8, 0.75, -0.66]; }
+    else if (pose === 'g0' || pose === 'g1') { const k = pose === 'g1' ? 0.05 : 0; lean = 0.05; aR = fwd(1, 0.16 + lean - k, 1.3 + k, 0); aL = fwd(-1, 0.16 + lean - k, 1.3 + k, 0); aR[2][0] = 0.1; aL[2][0] = -0.1; aR[1][0] = 0.18; aL[1][0] = -0.18; hR = [0, 0.56 + lean - k, 1.27 + k, 1, 0]; }
+    else if (pose === 'p0') { lean = 0.06; aR = fwd(1, 0.08 + lean, 1.22, 0); aL = fwd(-1, 0.08 + lean, 1.22, 0); }
+    else if (pose === 'p1') { lean = 0.16; aR = fwd(1, 0.24 + lean, 1.24, 0); aL = fwd(-1, 0.24 + lean, 1.24, 0); }
+    if (pose === 't1') hR = null;
+  }
   for (const sd of [-1, 1]) {
-    const f = s * sd, lift = mode ? Math.max(0, c * sd) * (mode === 2 ? 0.12 : 0.07) : 0;
+    const f = s * sd, lift = mode && !pose ? Math.max(0, c * sd) * (mode === 2 ? 0.12 : 0.07) : 0;
     add(sd * 0.095, f * 0.35, 0.62, 0.075, 0.085, 0.2, P.pants);
     add(sd * 0.095, f * 0.8, 0.27 + lift, 0.07, 0.08, 0.18, P.pants);
     add(sd * 0.095, f + 0.04, 0.045 + lift, 0.075, 0.13, 0.045, P.shoe);
-    if (zk) {                                            // 감염자: 두 팔을 앞으로 뻗는다
-      add(sd * 0.265, 0.2 + lean, 1.2 + bob + f * 0.05, 0.06, 0.13, 0.06, P.sleeve);
-      add(sd * 0.25, 0.42 + lean, 1.17 + bob + f * 0.08, 0.055, 0.1, 0.055, P.sleeve);
-      add(sd * 0.25, 0.56 + lean, 1.15 + bob + f * 0.08, 0.05, 0.05, 0.045, P.skin);
-    } else {
-    add(sd * 0.275, -f * 0.25 + lean, 1.14 + bob, 0.06, 0.07, 0.16, P.sleeve);
-    add(sd * 0.275, -f * 0.75 + lean, 0.9 + bob, 0.055, 0.065, 0.13, P.sleeve);
-    add(sd * 0.275, -f * 0.9 + lean, 0.74 + bob, 0.05, 0.055, 0.045, P.skin);
+    const arm = sd > 0 ? aR : aL;
+    if (arm) { add(arm[0][0], arm[0][1], arm[0][2], arm[0][3], arm[0][4], arm[0][5], P.sleeve); add(arm[1][0], arm[1][1], arm[1][2], arm[1][3], arm[1][4], arm[1][5], P.sleeve); add(arm[2][0], arm[2][1], arm[2][2], arm[2][3], arm[2][4], arm[2][5], P.skin); }
+    else {
+      const af = pose ? 0 : f;
+      add(sd * 0.275, -af * 0.25 + lean, 1.14 + bob, 0.06, 0.07, 0.16, P.sleeve);
+      add(sd * 0.275, -af * 0.75 + lean, 0.9 + bob, 0.055, 0.065, 0.13, P.sleeve);
+      add(sd * 0.275, -af * 0.9 + lean, 0.74 + bob, 0.05, 0.055, 0.045, P.skin);
+      if (sd > 0 && V && !pose) { if (V[0] === 'long' || V[0] === 'short') held(0.3, -af * 0.9 + lean + 0.03, 0.76 + bob, 0.34, 0.94); else held(0.29, -af * 0.9 + lean, 0.7 + bob, 0, 0); }   // 걸을 때는 오른손에 세워 든다
     }
-    add(sd * 0.06, 0.15 + lean, 1.545 + bob, 0.025, 0.008, 0.02, P.eye);
+    add(sd * 0.06, 0.15 + lean, 1.545 + bob - hd, 0.025, 0.008, 0.02, P.eye);
   }
+  if (hR) held(hR[0], hR[1], hR[2], hR[3], hR[4]);
   add(0, lean * 0.5, 1.06 + bob, 0.21, 0.125, 0.25, P.jacket);
   add(0, lean * 0.5, 0.835 + bob, 0.215, 0.13, 0.03, P.rib);
   add(0.1, 0.128 + lean * 0.5, 1.17 + bob, 0.05, 0.006, 0.05, P.sleeve);
   add(0, -0.14 + lean, 1.3 + bob, 0.15, 0.06, 0.07, P.hood);
   if (!zk) add(0, -0.2 + lean * 0.5, 1.05 + bob, 0.15, 0.075, 0.2, P.pack);
-  add(0, 0.01 + lean, 1.5 + bob, 0.145, 0.14, 0.15, P.skin);
-  add(0, -0.01 + lean, 1.665 + bob, 0.155, 0.15, 0.045, P.hair);
-  if (!zk && HAIR === 1) add(0, -0.125 + lean, 1.36 + bob, 0.16, 0.05, 0.2, P.hair);                 // 긴 머리
-  if (!zk && HAIR === 2) add(0, -0.21 + lean, 1.5 + bob, 0.05, 0.05, 0.1, P.hair);                   // 묶은 머리
-  if (!zk && HAIR === 3) { add(0, -0.01 + lean, 1.685 + bob, 0.162, 0.157, 0.04, P.jacket); add(0, 0.21 + lean, 1.655 + bob, 0.13, 0.07, 0.012, P.jacket); }   // 모자
-  add(0, -0.11 + lean, 1.52 + bob, 0.155, 0.05, 0.13, P.hair);
-  add(0, 0.13 + lean, 1.615 + bob, 0.15, 0.025, 0.035, P.hair);
-  add(0, 0.147 + lean, 1.435 + bob, 0.11, 0.012, 0.065, P.mask);
+  const hz = bob - hd;
+  add(0, 0.01 + lean, 1.5 + hz, 0.145, 0.14, 0.15, P.skin);
+  add(0, -0.01 + lean, 1.665 + hz, 0.155, 0.15, 0.045, P.hair);
+  if (!zk && HAIR === 1) add(0, -0.125 + lean, 1.36 + hz, 0.16, 0.05, 0.2, P.hair);                 // 긴 머리
+  if (!zk && HAIR === 2) add(0, -0.21 + lean, 1.5 + hz, 0.05, 0.05, 0.1, P.hair);                   // 묶은 머리
+  if (!zk && HAIR === 3) { add(0, -0.01 + lean, 1.685 + hz, 0.162, 0.157, 0.04, P.jacket); add(0, 0.21 + lean, 1.655 + hz, 0.13, 0.07, 0.012, P.jacket); }   // 모자
+  add(0, -0.11 + lean, 1.52 + hz, 0.155, 0.05, 0.13, P.hair);
+  add(0, 0.13 + lean, 1.615 + hz, 0.15, 0.025, 0.035, P.hair);
+  add(0, 0.147 + lean, 1.435 + hz, 0.11, 0.012, 0.065, P.mask);
+  if (zk && pose === 'b') add(0, 0.165 + lean, 1.40 + hz, 0.07, 0.02, 0.035, hex('#5a1512'));        // 벌린 입
   return B;
 }
-function renderChar(zb, phi, ph, mode, zk) {
-  const hw = Math.ceil(0.66 * zb) + 2, top = Math.ceil(1.82 * HK * zb) + 3, bot = Math.ceil(0.5 * zb) + 2, w = hw * 2, h = top + bot;
+function renderChar(zb, phi, ph, mode, zk, pose, wp) {
+  const big = pose || wp, hw = Math.ceil((big ? 1.5 : 0.66) * zb) + 2, top = Math.ceil((big ? 2.4 : 1.82) * HK * zb) + 3, bot = Math.ceil((big ? 1.1 : 0.5) * zb) + 2, w = hw * 2, h = top + bot;
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data;
-  const B = bodyBoxes(ph, mode, zk), fx = Math.cos(phi), fy = Math.sin(phi), rx = -fy, ry = fx;
+  const B = bodyBoxes(ph, mode, zk, pose, wp), fx = Math.cos(phi), fy = Math.sin(phi), rx = -fy, ry = fx;
   const dl = [rx + ry, fx + fy, 1 / HK], o = [0, 0, 0];
   for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
     const a = (px - hw + 0.5) / zb, b = 2 * (py - top + 0.5) / zb, gx = (a + b) / 2, gy = (b - a) / 2;
@@ -446,9 +554,32 @@ function renderTree(zb, R, Hm, pal) {
   x.putImageData(im, 0, 0); return { c, ox: hw, oy: top };
 }
 let sprZ = 0, SPR = [], TSPR = [], ZSPR = [];
+const SC = new Map();                                  // 자세나 든 것이 있는 그림은 처음 쓸 때 그려서 모아 둔다
+function sprOf(zk, dir, f, pose, wp) {                 // f: 0 선 자세, 1~8 걷기, 9~16 달리기
+  const k = zk + '|' + dir + '|' + f + '|' + (pose || '') + '|' + (wp || ''); let s = SC.get(k);
+  if (!s) { const mode = f === 0 ? 0 : f <= 8 ? 1 : 2, ph = f === 0 ? 0 : ((f - 1) % 8) / 8 * Math.PI * 2; s = renderChar(sprZ, dir * Math.PI / 4, ph, pose ? 0 : mode, zk, pose, wp); SC.set(k, s); }
+  return s;
+}
+const ATKP = { melee: ['a0', 'a1', 'a1', 'a2', 'a2'], gun: ['g1', 'g1', 'g0', 'g0'], throw: ['t0', 't1', 't1', 't1'], push: ['p0', 'p1', 'p1', 'p0'] };
+function swing(kind, wp) { pl.atP = ATKP[kind]; pl.atD = kind === 'melee' ? 0.3 : 0.26; pl.at = pl.atD; pl.atW = wp || ''; }
+function plSpr() {
+  const e = S.eq && S.inv.indexOf(S.eq) >= 0 && WVIS[S.eq] ? S.eq : '';
+  if (pl.at > 0) { const P = pl.atP; return sprOf(0, pl.dir, 0, P[Math.min(P.length - 1, Math.floor((1 - pl.at / pl.atD) * P.length))], pl.atW); }
+  const f = pl.moving ? 1 + ((pl.run || keys.ShiftLeft) ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0;
+  return e ? sprOf(0, pl.dir, f, '', e) : SPR[pl.dir][f];
+}
+function zSpr(z) {
+  if (z.wu > 0) return sprOf(1, z.dir, 0, 'w');
+  if (z.at > 0) return sprOf(1, z.dir, 0, z.ak === 'bite' ? 'b' : 'c');
+  return ZSPR[z.dir][z.st !== 'idle' && !(z.stun > 0) ? 1 + ((Math.floor(z.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0];
+}
+function zPos(z) {                                     // 달려들 때는 몸이 앞으로 쏠렸다 돌아온다
+  if (!(z.at > 0)) return [z.x, z.y]; const k = Math.sin(Math.PI * (1 - z.at / 0.4)) * (z.ak === 'bite' ? 0.32 : 0.16), a = z.dir * Math.PI / 4;
+  return [z.x + Math.cos(a) * k, z.y + Math.sin(a) * k];
+}
 const TSIZE = [[1.8, 5.5], [2.4, 7], [3, 8.4]];
 function buildSprites(zb) {
-  sprZ = zb; SPR = []; TSPR = []; ZSPR = [];
+  sprZ = zb; SPR = []; TSPR = []; ZSPR = []; SC.clear();
   for (let dir = 0; dir < 8; dir++) { const A = [renderChar(zb, dir * Math.PI / 4, 0, 0, 1)]; for (let k = 0; k < 8; k++) A.push(renderChar(zb, dir * Math.PI / 4, k / 8 * Math.PI * 2, 1, 1)); ZSPR.push(A); }
   for (let dir = 0; dir < 8; dir++) { const A = [renderChar(zb, dir * Math.PI / 4, 0, 0)]; for (let m = 1; m <= 2; m++) for (let k = 0; k < 8; k++) A.push(renderChar(zb, dir * Math.PI / 4, k / 8 * Math.PI * 2, m)); SPR.push(A); }
   for (let s = 0; s < 3; s++) for (let p = 0; p < 3; p++) TSPR.push(renderTree(zb, TSIZE[s][0], TSIZE[s][1], p));
@@ -456,9 +587,8 @@ function buildSprites(zb) {
 function blit(s, x, y) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(s.c, Math.round(SX(x, y) * D) - s.ox, Math.round(SY(x, y) * D) - s.oy); screen(); }
 function drawTree(t) { blit(TSPR[(t.r < 2.2 ? 0 : t.r < 2.8 ? 1 : 2) * 3 + (t.v < 0.33 ? 0 : t.v < 0.66 ? 1 : 2)], t.x, t.y); }
 function drawPlayer() {
-  const sprint = pl.run || keys.ShiftLeft, f = pl.moving ? 1 + (sprint ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0;
   g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(pl.x, pl.y), SY(pl.x, pl.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
-  blit(SPR[pl.dir][f], pl.x, pl.y);
+  blit(plSpr(), pl.x, pl.y);
 }
 
 /* ---------- 한 장 그리기 ---------- */
@@ -574,6 +704,7 @@ function drawWorld(t) {
     }
   }
   drawPlaceMarks();
+  drawFx();
   drawStick();
 }
 /* 색 단계를 줄이고 점묘로 메운다: 번진 가장자리와 그러데이션이 픽셀 그림 결로 정리된다 */
@@ -597,7 +728,7 @@ const DAYS = ['화', '수', '목', '금', '토', '일', '월'];
 function hud(dt) {
   const dm = dt * 1440 / 2700; gameMin += dm; if (gameMin >= 1440) { gameMin -= 1440; gameDay++; }   // 하루 = 현실 45분
   if (started) needs(dm);
-  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
+  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); if (started) syncEq(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
   const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
   $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   $('clock').lastElementChild.textContent = '2021. 3. ' + (2 + gameDay) + '. ' + DAYS[gameDay % 7];
@@ -1205,17 +1336,12 @@ const stairAct = (F, dir) => isB(F) ? (dir > 0 ? (bFl(F) < blv(bOf(F)) ? '위층
 const RARE = ['nailgun', 'nails', 'crowbar', 'axe', 'bat', 'slingshot', 'marble', 'powerbank', 'burner', 'butane', 'vitamin', 'painkiller', 'elight', 'sanitizer'];
 const RANGED = { slingshot: ['marble', 30, 9, 0.9, 3], nailgun: ['nails', 45, 6, 0.5, 7], baseball: ['baseball', 18, 8, 1.0, 4], pistol: ['ammo38', 160, 14, 0.8, 45] };
 const BUNDLE = { marble: 6, nails: 10, ammo38: 6 };
-function rangedTarget(A, los) {
-  let bd = 99, bz = null; for (const z of A) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < bd && d < 14 && (!los || (visNear(Math.floor(z.x), Math.floor(z.y)) && losT(pl.x, pl.y, z.x, z.y)))) { bd = d; bz = z; } }
-  if (!bz) return; const order = bd < 4 ? ['pistol', 'nailgun', 'slingshot', 'baseball'] : ['slingshot', 'nailgun', 'baseball', 'pistol'];   // 코앞이면 센 것부터, 멀면 조용한 것부터
-  for (const rw of order) { const R0 = RANGED[rw]; if (bd > R0[2] || S.inv.indexOf(rw) < 0 || S.inv.indexOf(R0[0]) < 0) continue; target = { z: bz, rw, label: ITEMS[rw].n + (rw === 'baseball' ? ' 던지기' : ' 쏘기') + ' (' + S.inv.filter(v => v === R0[0]).length + ')' }; return; }
-}
 function shoot(z, rw) {
   if (atkCd > 0) return; const R0 = RANGED[rw], i = S.inv.indexOf(R0[0]); if (i < 0) return;
-  S.inv.splice(i, 1); atkCd = R0[3]; swingT = 0.18; const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy), inS = S.scene === 'in';
-  pl.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8; noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
+  S.inv.splice(i, 1); atkCd = R0[3]; const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy), inS = S.scene === 'in';
+  pl.dir = dir8(dx, dy); swing(rw === 'baseball' ? 'throw' : 'gun', rw); sfx(rw === 'pistol' ? 'shot' : rw === 'nailgun' ? 'nail' : rw === 'slingshot' ? 'sling' : 'throw'); shots.push({ x0: pl.x, y0: pl.y, x1: z.x, y1: z.y, t0: performance.now() }); if (!z.mh) z.mh = Math.max(100, z.hp); noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
   if (Math.random() > (rw === 'pistol' ? 0.92 : 0.96 - d / R0[2] * 0.35)) { toast('빗나갔다.', 900); if (rw === 'baseball' && inS) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']); save(); return; }
-  z.hp -= R0[1]; z.stun = rw === 'baseball' ? 2.2 : rw === 'pistol' ? 1.2 : 0.5; if (inS) fx.push({ x: z.x, y: z.y, r: 0.6, t: 0, a: 0.8 });
+  z.hp -= R0[1]; z.hb = 3; z.wu = 0; marks.push({ x: z.x, y: z.y, t0: performance.now(), txt: '-' + R0[1] }); z.stun = rw === 'baseball' ? 2.2 : rw === 'pistol' ? 1.2 : 0.5; if (inS) fx.push({ x: z.x, y: z.y, r: 0.6, t: 0, a: 0.8 });
   if (rw === 'baseball' && inS && z.hp > 0) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']);
   zfin(z); save();
 }
@@ -1357,31 +1483,51 @@ function moveIn(dx, dy) {
 }
 /* 가까이 있는 것 하나를 골라 버튼에 띄운다 */
 let target = null, busy = 0, busyFn = null, busyMax = 0;
-const SVG = p => '<svg viewBox="0 0 24 24">' + p + '</svg>';
+const SVGF = d => '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="' + d + '"/></svg>';
 const ICON = {
-  none: SVG('<circle cx="12" cy="12" r="2.5"/>'),
-  open: SVG('<path d="m3 9 9-5 9 5v8l-9 5-9-5zM3 9l9 5 9-5M12 14v8"/>'),
-  door: SVG('<path d="M6 3h11v18H6zM13.5 12h.01"/>'),
-  stairs: SVG('<path d="M4 20h4v-4h4v-4h4V8h4"/>'),
-  water: SVG('<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'),
-  put: SVG('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
-  hit: SVG('<path d="M5 19 15 9M13 5l6 6M17 3l4 4"/>'),
-  look: SVG('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  none: SVGF('M8 11V5.5a1.5 1.5 0 0 1 3 0V10h.6V4a1.5 1.5 0 0 1 3 0v6h.6V5.5a1.5 1.5 0 0 1 3 0V15a6.5 6.5 0 0 1-6.5 6.5c-2.4 0-4.2-1-5.4-3L3.6 13.800a1.5 1.5 0 0 1 2.5-1.6L8 14.500z'),
+  open: SVGF('M12 2 3 6.500v11L12 22l9-4.500v-11zM12 4.300l5.700 2.800L12 10 6.300 7.100zM5 8.800l6 3v7.400l-6-3zm8 10.400v-7.400l6-3v7.400z'),
+  door: SVGF('M6 2h12v20H6zM14.500 10.800a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z'),
+  enter: SVGF('M10 2h10v20H10v-5h2.500v2.500h5v-15h-5V7H10zM3 10.500h7.200L8 8.200 9.800 6.500 15 12l-5.200 5.500L8 15.800l2.200-2.300H3z'),
+  stairs: SVGF('M3 21v-4.500h4.500V12H12V7.500h4.500V3H21v18z'),
+  water: SVGF('M12 2s7 7.300 7 12.300A7 7 0 0 1 5 14.300C5 9.300 12 2 12 2z'),
+  put: SVGF('M10.500 3h3v8H17l-5 5.500L7 11h3.500zM4 19h16v2.500H4z'),
+  look: SVGF('M10.500 3a7.500 7.500 0 0 1 6 12l4.300 4.300-1.700 1.700-4.300-4.300A7.500 7.500 0 1 1 10.500 3zm0 2.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10z'),
+  lock: SVGF('M7 10V7.500a5 5 0 0 1 10 0V10h1.500v11h-13V10zm2.500 0h5V7.500a2.500 2.500 0 0 0-5 0z'),
+  x: SVGF('M5.700 4 12 10.300 18.300 4 20 5.700 13.700 12l6.300 6.300-1.700 1.700-6.300-6.300L5.700 20 4 18.300l6.300-6.300L4 5.700z'),
+  fist: SVGF('M7 8.500A1.500 1.500 0 0 1 10 8.500V7a1.500 1.500 0 0 1 3 0v-.500a1.500 1.500 0 0 1 3 0V8a1.500 1.500 0 0 1 3 0v6.500A6.500 6.500 0 0 1 12.500 21h-1A6.500 6.500 0 0 1 5 14.500V12a2 2 0 0 1 2-2zM8 12.200v1.300h9v-1.300z'),
+  long: SVGF('M16.500 2.200 21.800 7.500 10.500 18.800l-2.300.400-1.500 2.300-2.700.500-1.500-1.500.500-2.700 2.300-1.500.400-2.300z'),
+  short: SVGF('M4 4h10l4 3v4h-4V9h-2.500v12h-4V9H4z'),
+  gun: SVGF('M2 6h18v2h1.500v3H13l-1 2.500H9.500L8.200 19H3.500l1.800-6H2z'),
+  ball: SVGF('M14.500 5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM2 7h5v2H2zm-1 4h5v2H1zm1 4h5v2H2z'),
+  note: SVGF('M6 2h9l5 5v15H6zm8 1.800V8h4.200zM9 12h8v1.700H9zm0 3.500h8v1.700H9z'),
+  folder: SVGF('M3 5h6l2 2.500h10V19H3z'),
+  bubble: SVGF('M4 4h16v12H10l-4.500 4v-4H4z'),
+  map: SVGF('M9 3 3 5v16l6-2 6 2 6-2V3l-6 2zm.800 2.400 4.400 1.500v11.700l-4.400-1.500z'),
+  heart: SVGF('M12 21 4.500 13.300a5 5 0 0 1 7.100-7.100l.400.400.400-.400a5 5 0 0 1 7.100 7.100z'),
+  card: SVGF('M2 5h20v14H2zm3 3.500v5h5v-5zm7 0v1.700h7V8.500zm0 3.300v1.700h5v-1.700z'),
+  call: SVGF('M6.500 3 10 3.500l1 4.500-2.200 1.500a11 11 0 0 0 5.700 5.700L16 13l4.500 1 .500 3.500C21 19.500 19.500 21 17.500 21 9.500 21 3 14.500 3 6.500 3 4.500 4.500 3 6.500 3z'),
+  gear: SVGF('M10 2h4l.600 2.700 1.700.700 2.300-1.500 2.800 2.800-1.500 2.300.700 1.700L23.300 11v4l-2.700.600-.700 1.700 1.500 2.300-2.800 2.800-2.300-1.500-1.700.700L14 22h-4l-.600-2.700-1.700-.700-2.300 1.500-2.800-2.800 1.500-2.300-.700-1.700L.700 13v-4l2.700-.600.700-1.700-1.500-2.300 2.800-2.800 2.300 1.500 1.700-.700zm2 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z'),
+};
+const CATI = {   // 물건 종류별 표식: [바탕색, 그림]
+  '식량': ['#b9772e', 'M3 11h18a9 9 0 0 1-6 8.500V21H9v-1.500A9 9 0 0 1 3 11zM6 9l11.500-6 .800 1.400L9 9z'], '음료': ['#3f7fb0', 'M10 2h4v3l2 3v12a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V8l2-3z'],
+  '의약': ['#c24d4d', 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z'], '도구': ['#6b7280', 'M20.500 6.500 17 10l-3-3 3.500-3.500a5.500 5.500 0 0 0-7 7L3 18l3 3 7.500-7.500a5.500 5.500 0 0 0 7-7z'],
+  '무기': ['#8a3b2e', 'M17.300 3.200a2.400 2.400 0 0 1 3.400 3.400L9.900 17.400l-1.100-.200-.800 2.600-2.500.800-1.200-1.200.800-2.500 2.600-.800-.200-1.100z'], '의류': ['#7a6aa8', 'M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z'],
+  '가방': ['#4f6b4a', 'M9 4a3 3 0 0 1 6 0v1h1.500A3.500 3.500 0 0 1 20 8.500V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8.500A3.500 3.500 0 0 1 7.500 5H9zm2 1h2V4a1 1 0 0 0-2 0zM7 13v5h10v-5z'], '책': ['#a0703c', 'M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2zm3 4v2h8V7zm-1 11a1 1 0 0 0 1 1h9v-2H8a1 1 0 0 0-1 1z'],
+  '전자': ['#3d4a5c', 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h8V5z'], '잡화': ['#8d8676', 'M14.500 3a6.500 6.500 0 0 0-6.200 8.500L2 17.800V22h4.200v-2.500h2.500V17h2.500l1.100-1.100A6.500 6.500 0 1 0 14.500 3zm2 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z'],
+  '기록': ['#b08f2e', 'M6 2h9l5 5v15H6zm8 1.800V8h4.200zM9 12h8v1.700H9zm0 3.500h8v1.700H9z'],
 };
 function findTarget() {
   target = null; let bd = 1.5;
   const fa = pl.dir * Math.PI / 4, fcx = Math.cos(fa), fcy = Math.sin(fa), sc = (x, y) => { const dx = x - pl.x, dy = y - pl.y, d = Math.hypot(dx, dy); return d >= 1.5 ? 9 : d - 0.45 * (dx * fcx + dy * fcy) / (d || 1); };   // 가까우면서 바라보는 쪽에 있는 것을 고른다
   if (hold) target = { place: 1, label: (hold.label || hold.n || '가구') + ' 내려놓기' };
   else if (S.scene === 'in') {
-    let zb = 1.9, zt = null; for (const z of zoms) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < zb && losT(pl.x, pl.y, z.x, z.y)) { zb = d; zt = z; } }
-    if (zt) { const wp = bestWeapon(); target = { z: zt, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; }
-    else {
+    {
     for (const o of IN.drops) { if (!S.conts[o.id] || !S.conts[o.id].length) continue; const d = sc(o.x + 0.5, o.y + 0.5);   // 다 턴 것은 더 잡히지 않는다
       if (d < bd && visNear(o.x, o.y)) { bd = d; target = { o, label: o.label + ' 뒤지기' }; } }
     for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, o.y)) continue; const d = sc(o.x + 0.5, o.y + 0.5); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }
     for (const dr of IN.doors) { if (dr.st === 'open') continue; const d = sc(dr.x + 0.5, dr.y + 0.5); if (d < bd) { bd = d; target = { door: dr, label: dr.n + ' 문 열기' }; } }
     }
-    if (!target) rangedTarget(zoms, true);
   } else if (S.scene === 'world' && TIP) {
     const nb = nearBld(); if (nb) if (nb && nb.closed && S.br && S.br[nb.i]) nb.closed = false;
     if (nb) target = nb.closed ? { locked: nb, label: S.inv.indexOf('crowbar') >= 0 || S.inv.indexOf('axe') >= 0 ? '자물쇠 따기' : '셔터가 내려져 있다' } : { enter: { f: 'b' + nb.i, n: bname(nb) }, label: bname(nb) + ' 들어가기' };
@@ -1389,30 +1535,39 @@ function findTarget() {
     if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
     for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5) target = { enter: p, label: p.n + ' 들어가기' };
     for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: '떨어진 가방 줍기' };
-    let zb = 1.9; for (const z of wz) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < zb) { zb = d; const wp = bestWeapon(); target = { z, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; } }
-    if (!target) rangedTarget(wz, false);
   }
-  const b = $('act'), L = $('actl'), on = target && !busy && !sheetOpen, ic = !target ? 'none' : target.place ? 'put' : target.z ? 'hit' : target.locked ? 'look' : target.door ? 'door' : target.enter ? 'door' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
-  if (b.dataset.ic !== ic) { b.dataset.ic = ic; b.innerHTML = ICON[ic]; }
-  b.className = on ? 'rb' : 'rb off'; L.style.display = on ? 'block' : 'none'; if (on && L.textContent !== target.label) L.textContent = target.label;
+  aimFind(); atkHud();
+  const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter ? 'enter' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
+  if (b.dataset.ic !== ic) { b.dataset.ic = ic; b.firstElementChild.innerHTML = ICON[ic]; }
+  const lab = cancel ? '그만두기' : on ? target.label : ''; b.className = on ? 'rb' : 'rb off'; L.style.display = on ? 'block' : 'none'; if (on && L.textContent !== lab) L.textContent = lab;
+  const bb = $('busyb'); if (cancel) { bb.style.display = 'block'; const t = busyLab + ' · 움직이면 멈춘다'; if (bb.firstElementChild.textContent !== t) bb.firstElementChild.textContent = t; bb.lastElementChild.firstElementChild.style.width = (100 * (1 - busy / busyMax)).toFixed(1) + '%'; } else if (bb.style.display !== 'none') bb.style.display = 'none';
   $('look').style.display = S.scene === 'in' ? 'none' : 'flex';
-  $('mvb').style.display = on && !hold && canMove(target.o) ? 'flex' : 'none';
+  $('mvb').style.display = on && !cancel && !hold && target && canMove(target.o) ? 'flex' : 'none';
+}
+let atkKey = '';
+function atkHud() {                                     // 공격 버튼: 든 것, 남은 내구나 탄, 지금 닿는 대상이 있는지
+  const e = eqOf(), V = e && WVIS[e], cls = !e ? 'fist' : V ? V[0] : 'short', R0 = e && RANGED[e], d = e && WEAP[e] ? durOf(e) / WDUR[e] : -1, n = R0 ? ammoOf(e) : -1;
+  const key = e + '|' + Math.round(d * 50) + '|' + n + '|' + (aim ? 1 : 0); if (key === atkKey) return; atkKey = key;
+  const b = $('atk'); if (b.dataset.ic !== cls) { b.dataset.ic = cls; b.firstElementChild.innerHTML = ICON[cls]; }
+  $('atkn').textContent = e ? ITEMS[e].n : '맨손'; const C0 = $('atkc'); C0.style.display = R0 ? 'block' : 'none'; if (R0) { C0.textContent = n; C0.className = n ? '' : 'none'; }
+  const D0 = $('atkd'); D0.style.display = d >= 0 ? 'block' : 'none'; if (d >= 0) { D0.firstElementChild.style.width = Math.max(6, d * 100) + '%'; D0.className = d < 0.25 ? 'low' : ''; }
+  b.className = aim ? 'rb hot' : 'rb';
 }
 function toast(t, ms) { const e = $('msg'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.opacity = 0, ms || 2200); }
 function act() {
+  if (busy > 0 && busyKey) return cancelBusy();
   if (!target || busy || sheetOpen) return; const T = target;
   if (T.place) return placeHold();
-  if (T.z) return T.rw ? shoot(T.z, T.rw) : attack(T.z);
   if (T.locked) {                                       // 잠긴 상가: 빠루나 도끼로 딴다. 오래 걸리고 동네가 다 듣는다
     const tool = S.inv.indexOf('crowbar') >= 0 ? 'crowbar' : S.inv.indexOf('axe') >= 0 ? 'axe' : null, b = T.locked;
     if (!tool) return toast('셔터에 자물쇠가 걸려 있다. 빠루나 도끼가 있으면 딸 수 있다.', 3200);
-    toast(ITEMS[tool].n + '로 자물쇠를 딴다. 소리가 크게 난다.', 2800); noise(pl.x, pl.y, 30, true); busy = busyMax = tool === 'crowbar' ? 9 : 13;
-    busyFn = () => { noise(pl.x, pl.y, 30, true); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); };
+    toast(ITEMS[tool].n + '로 자물쇠를 딴다. 소리가 크게 난다.', 2800); noise(pl.x, pl.y, 30, true); sfx('shutter');
+    startBusy(tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
     return;
   }
-  if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => openSheet(T.o); noise(pl.x, pl.y, 2.5); }
-  else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); save(); } }
-  else if (T.wd) { const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast('가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
+  if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => { sfx('open'); openSheet(T.o); }; noise(pl.x, pl.y, 2.5); }
+  else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) sfx('locked'), toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); sfx('door'); save(); } }
+  else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast('가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
   else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
   else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
   else if (T.o.k === 'stairs') goStairs(T.o.dir);
@@ -1461,6 +1616,7 @@ const MED = { painkiller: 360, coldmed: 240 };          // 해열제는 감염�
 function useItem(id) {
   const i = S.inv.indexOf(id); if (i < 0) return;
   if (id.slice(0, 2) === 'n:') { readNote(id.slice(2)); return; }
+  if (WEAP[id] || RANGED[id]) { equip(id); renderSheet(); select(id); $('desc').textContent = S.eq === id ? eul(ITEMS[id].n) + ' 손에 들었다. ' + wstat(id) + '.' : eul(ITEMS[id].n) + ' 가방에 넣었다.'; return; }
   if (id === 'sample') {
     const n = S.inv.filter(v => v === 'sample').length, s = S.inv.indexOf('sanitizer');
     if (!S.notes.lab) { $('desc').textContent = '이걸로 뭘 하는지 모르겠다. 어디 적혀 있을 것 같은데.'; return; }
@@ -1470,7 +1626,7 @@ function useItem(id) {
   if (id === 'cure') { S.inv.splice(i, 1); S.inf = 0; S.infHold = 0; sel = null; renderSheet(); $('desc').textContent = '열이 내렸다. 살 것 같다.'; save(); return; }
   if (MED[id]) { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, MED[id]); sel = null; renderSheet(); $('desc').textContent = S.inf > 0 ? '열이 좀 내렸다. 낫는 건 아니고 잠깐 멈춘 거다.' : '딱히 달라진 건 없다.'; save(); return; }
   const f = FOOD[id]; if (!f) return;
-  if (f[3]) S.inv[i] = f[3]; else S.inv.splice(i, 1);
+  if (f[3]) S.inv[i] = f[3]; else S.inv.splice(i, 1); sfx(ITEMS[id].c === '음료' ? 'drink' : 'eat');
   S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1]); S.fatigue = clamp100(S.fatigue + f[2]);
   sel = null; renderSheet(); $('desc').textContent = f[4] || (eul(ITEMS[id].n) + (ITEMS[id].c === '음료' ? ' 마셨다.' : ' 먹었다.')); save();
 }
@@ -1491,16 +1647,20 @@ function moods() {                                      // 문제가 있을 때�
 
 /* ---------- 가방과 보관함 화면 ---------- */
 let sel = null;
-function select(id) { sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), lab = id.slice(0, 2) === 'n:' ? '읽기' : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : ''; $('desc').textContent = id.slice(0, 2) === 'n:' ? it.n : it.n + ' — ' + it.d; b.style.display = lab ? 'block' : 'none'; b.textContent = lab; }
+function select(id) {
+  sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id];
+  const lab = note ? '읽기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
+  $('desc').textContent = note ? it.n : it.n + ' — ' + it.d + (wpn ? ' ' + wstat(id) + '.' : ''); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
+}
 let sheetOpen = false, sheetObj = null;
 function rowsOf(list) { const m = new Map(); for (const id of list) m.set(id, (m.get(id) || 0) + 1); return [...m.entries()].sort((a, b) => ITEMS[a[0]].c.localeCompare(ITEMS[b[0]].c, 'ko') || ITEMS[a[0]].n.localeCompare(ITEMS[b[0]].n, 'ko')); }
 function fillList(el, list, onTap, empty) {
   el.textContent = '';
   const rows = rowsOf(list); if (!rows.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = empty; el.appendChild(p); return; }
   for (const [id, n] of rows) {
-    const it = ITEMS[id], b = document.createElement('button'); b.className = 'row';
-    const c = document.createElement('span'); c.className = 'cat'; c.textContent = it.c;
-    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = it.n + (n > 1 ? ' ×' + n : '');
+    const it = ITEMS[id], b = document.createElement('button'), mine = el.id === 'ilist' && S.eq === id, ci = CATI[id.slice(0, 2) === 'n:' ? '기록' : it.c] || CATI['잡화']; b.className = mine ? 'row eq' : 'row';
+    const c = document.createElement('span'); c.className = 'ic'; c.style.background = ci[0]; c.innerHTML = (WEAP[id] || RANGED[id]) && WVIS[id] ? ICON[WVIS[id][0]] : SVGF(ci[1]);
+    const nm = document.createElement('span'); nm.className = 'nm'; const t1 = document.createElement('b'), t2 = document.createElement('i'); t1.textContent = it.n + (n > 1 ? ' ×' + n : ''); t2.textContent = (mine ? '손에 듦 · ' : '') + (wstat(id) || (id.slice(0, 2) === 'n:' ? '기록' : it.c)); nm.append(t1, t2);
     const w = document.createElement('span'); w.className = 'wt'; w.textContent = (it.w * n).toFixed(2).replace(/\.?0+$/, '') + 'kg';
     b.append(c, nm, w);
     let hold = 0, held = false;
@@ -1510,28 +1670,30 @@ function fillList(el, list, onTap, empty) {
     el.appendChild(b);
   }
 }
+const syncEqQuiet = () => { if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null; };
 function renderSheet() {
-  scanInv();
+  scanInv(); syncEqQuiet();
   const w = invWeight(); $('wt').textContent = w.toFixed(1) + ' / ' + carry() + 'kg'; $('wt').className = w > carry() * 0.8 ? 'heavy' : '';
   const hasC = !!sheetObj; $('csec').style.display = hasC ? 'block' : 'none';
   if (hasC) {
     const L = lootOf(sheetObj); $('ctitle').textContent = sheetObj.label; $('takeall').style.display = L.length ? 'block' : 'none';
-    fillList($('clist'), L, id => { $('useb').style.display = 'none'; if (invWeight() + ITEMS[id].w > carry()) { $('desc').textContent = '더는 들 수 없다. 가방이 ' + carry() + 'kg을 넘는다.'; return; } L.splice(L.indexOf(id), 1); S.inv.push(id); renderSheet(); }, '비어 있다.');
+    fillList($('clist'), L, id => { $('useb').style.display = 'none'; if (invWeight() + ITEMS[id].w > carry()) { $('desc').textContent = '더는 들 수 없다. 가방이 ' + carry() + 'kg을 넘는다.'; return; } L.splice(L.indexOf(id), 1); S.inv.push(id); sfx('pick'); renderSheet(); }, '비어 있다.');
   }
-  fillList($('ilist'), S.inv, id => { if (!sheetObj) { select(id); return; } S.inv.splice(S.inv.indexOf(id), 1); lootOf(sheetObj).push(id); renderSheet(); }, '가방이 비어 있다.');
+  fillList($('ilist'), S.inv, id => { if (!sheetObj) { select(id); return; } S.inv.splice(S.inv.indexOf(id), 1); lootOf(sheetObj).push(id); sfx('put'); syncEqQuiet(); renderSheet(); }, '가방이 비어 있다.');
   $('sleepb').style.display = hasC && sheetObj.home && sheetObj.cont === 'bed' ? 'block' : 'none';
   if (!sel || S.inv.indexOf(sel) < 0) { sel = null; $('useb').style.display = 'none'; }
-  $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나 마실 수 있습니다.' : '물건을 누르면 설명이 나오고, 먹거나 마실 수 있습니다.';
+  $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나, 마시거나, 손에 들 수 있습니다.' : '물건을 누르면 설명이 나옵니다. 먹을 것은 먹고, 무기는 손에 듭니다.';
 }
 function openSheet(o) { sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('sheet').style.display = 'flex'; renderSheet(); }
 function closeSheet() { sheetOpen = false; sheetObj = null; $('sheet').style.display = 'none'; save(); }
 $('sheetx').addEventListener('click', closeSheet);
 $('useb').addEventListener('click', () => { if (sel) useItem(sel); });
 $('sleepb').addEventListener('click', sleep);
-$('bag').addEventListener('click', () => { if (started && !busy) sheetOpen ? closeSheet() : openSheet(null); });
-$('takeall').addEventListener('click', () => { const L = lootOf(sheetObj); let left = false; for (const id of L.slice()) { if (invWeight() + ITEMS[id].w > carry()) { left = true; continue; } L.splice(L.indexOf(id), 1); S.inv.push(id); } renderSheet(); if (left) $('desc').textContent = '무거워서 일부는 두고 왔다.'; });
+$('bag').addEventListener('click', () => { if (started && !busy) { sfx('ui'); sheetOpen ? closeSheet() : openSheet(null); } });
+$('takeall').addEventListener('click', () => { sfx('pick'); const L = lootOf(sheetObj); let left = false; for (const id of L.slice()) { if (invWeight() + ITEMS[id].w > carry()) { left = true; continue; } L.splice(L.indexOf(id), 1); S.inv.push(id); } renderSheet(); if (left) $('desc').textContent = '무거워서 일부는 두고 왔다.'; });
 $('act').addEventListener('click', act);
-window.addEventListener('keydown', e => { if (!started) return; if (e.code === 'KeyE') sheetOpen ? closeSheet() : act(); if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); sheetOpen ? closeSheet() : openSheet(null); } if (e.code === 'Escape' && sheetOpen) closeSheet(); });
+$('atk').addEventListener('pointerdown', e => { e.preventDefault(); atkPress(); });
+window.addEventListener('keydown', e => { if (!started) return; if (e.code === 'KeyE') sheetOpen ? closeSheet() : act(); if ((e.code === 'Space' || e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) atkPress(); if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); sheetOpen ? closeSheet() : openSheet(null); } if (e.code === 'Escape' && sheetOpen) closeSheet(); });
 
 /* ---------- 실내 그리기 ---------- */
 const BQ = [0, 0, 0, 0, 0, 0, 0, 0], BXW = [{ i: 1, j: 2, len: 1, col: '' }, { i: 2, j: 3, len: 1, col: '' }];
@@ -1646,7 +1808,7 @@ function drawIn() {
       const o = IN.o[y * w + x]; if (o) { const s = stOf(x, y); if (s) { dimF = s === 1; drawFur(o); dimF = false; } }
     }
     drawZomsAt(d);
-    if (d === pd) blit(SPR[pl.dir][pl.moving ? 1 + ((pl.run || keys.ShiftLeft) ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0], pl.x, pl.y);
+    if (d === pd) blit(plSpr(), pl.x, pl.y);
   }
   if (target && target.o && !sheetOpen) {            // 고른 대상 위에 작은 표시
     const o = target.o, ax = Math.round(SX(o.x + 0.5, o.y + 0.5) * D), ay = Math.round((SY(o.x + 0.5, o.y + 0.5) - (o.h + 0.5) * HK * Z) * D) + (Math.floor(performance.now() / 300) % 2);
@@ -1665,7 +1827,7 @@ function drawIn() {
       u.fillStyle = L.st === 'locked' ? '#f4f1ea' : '#22262b'; u.fillText(L.n, sx, sy + 0.5);
     }
   }
-  if (busy > 0) { busyMax = Math.max(busyMax, busy); u.fillStyle = 'rgba(34,38,43,.85)'; u.fillRect(W / 2 - 41, H * 0.56 - 1.9 * HK * Z - 34, 82, 8); u.fillStyle = '#f4f1ea'; u.fillRect(W / 2 - 40, H * 0.56 - 1.9 * HK * Z - 33, 80 * (1 - busy / busyMax), 6); } else busyMax = 0;
+  if (busy > 0 && !busyKey) { busyMax = Math.max(busyMax, busy); u.fillStyle = 'rgba(34,38,43,.85)'; u.fillRect(W / 2 - 41, H * 0.56 - 1.9 * HK * Z - 34, 82, 8); u.fillStyle = '#f4f1ea'; u.fillRect(W / 2 - 40, H * 0.56 - 1.9 * HK * Z - 33, 80 * (1 - busy / busyMax), 6); } else if (!(busy > 0)) busyMax = 0;
   drawFx();
   drawStick();
 }
@@ -1712,20 +1874,60 @@ function scanInv() {                                    // 가방에 새로 들�
 }
 function readNote(k) { $('rdt').textContent = NOTES[k][0]; $('rdb').textContent = NOTES[k][1]; $('reader').style.display = 'flex'; }
 $('rdx').addEventListener('click', () => { $('reader').style.display = 'none'; });
-let phTab = 0;
+/* ---------- 폰 ----------
+   폰 버튼을 누르면 손에 든 폰이 화면에 뜬다. 기능은 전부 앱으로 들어 있다. */
+const APPS = [['log', '일지', '#d9a520', 'note'], ['notes', '기록', '#5b7a99', 'folder'], ['sms', '문자', '#4f9a61', 'bubble'], ['map', '지도', '#c2664a', 'map'], ['body', '건강', '#c94f5a', 'heart'], ['id', '학생증', '#27406a', 'card'], ['call', '전화', '#3f9a8a', 'call'], ['set', '설정', '#6b7078', 'gear']];
+let phApp = '', callMsg = '';
+const phoneOpen = () => $('phone').style.display === 'flex';
+const smsGot = () => EVENTS.filter(e => e.sms && S.ev[e.id]);
 function renderPhone() {
-  const el = $('phl'); el.textContent = ''; [...$('pht').children].forEach((b, i) => b.className = i === phTab ? 'on' : '');
+  const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60), clk = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'), now = gameDay * 1440 + gameMin, noNet = now > 3.5 * 1440;
+  $('phclk').textContent = clk; $('phs').textContent = (S.mute ? '무음 · ' : '') + (noNet ? '서비스 없음' : 'LTE');
+  const home = !phApp; $('phh').style.display = home ? 'flex' : 'none'; $('pha').style.display = home ? 'none' : 'flex';
+  if (home) {
+    $('phT').textContent = clk; $('phD').textContent = '3월 ' + (2 + gameDay) + '일 ' + DAYS[gameDay % 7] + '요일';
+    const G = $('apps');
+    if (!G.children.length) for (const [k, n, col, ic] of APPS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.innerHTML = '<i style="background:' + col + '">' + ICON[ic] + '<em></em></i><span>' + n + '</span>'; b.addEventListener('click', () => openApp(k)); G.appendChild(b); }
+    const bad = { sms: smsGot().length - (S.rdS || 0), notes: Object.keys(S.notes).length - (S.rdN || 0) };
+    for (const b of G.children) { const n = bad[b.dataset.k] || 0, em = b.querySelector('em'); em.textContent = n > 0 ? n : ''; em.style.display = n > 0 ? 'block' : 'none'; }
+    return;
+  }
+  const el = $('phl'); el.textContent = ''; $('phn').textContent = APPS.find(a => a[0] === phApp)[1]; $('phc').textContent = '';
   const stamp = (d, m) => '3월 ' + (2 + d) + '일 ' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  const add = (h, t, fn) => { const b = document.createElement(fn ? 'button' : 'div'); b.className = 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; b.append(s, p); if (fn) b.addEventListener('click', fn); el.appendChild(b); };
-  if (phTab === 0) { if (!S.log.length) add('', '아직 적힌 것이 없다.'); for (let i = S.log.length - 1; i >= 0; i--) add(stamp(S.log[i][0], S.log[i][1]), S.log[i][2]); }
-  if (phTab === 1) { const K = Object.keys(S.notes); if (!K.length) add('', '주운 기록이 없다. 층마다 누군가 남긴 것이 있다.'); for (const k of K) add('기록', NOTES[k][0], () => readNote(k)); $('phc').textContent = K.length + ' / ' + Object.keys(NOTES).length; }
-  if (phTab === 2) { const E = EVENTS.filter(e => e.sms && S.ev[e.id]); if (!E.length) add('', '받은 문자가 없다.'); for (let i = E.length - 1; i >= 0; i--) add(stamp(Math.floor(E[i].t / 1440), E[i].t % 1440), E[i].sms); }
-  if (phTab !== 1) $('phc').textContent = '';
+  const add = (h, t, fn) => { const b = document.createElement(fn ? 'button' : 'div'); b.className = 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; b.append(s, p); if (fn) b.addEventListener('click', fn); el.appendChild(b); return b; };
+  if (phApp === 'log') { if (!S.log.length) add('', '아직 적힌 것이 없다.'); for (let i = S.log.length - 1; i >= 0; i--) add(stamp(S.log[i][0], S.log[i][1]), S.log[i][2]); }
+  if (phApp === 'notes') { const K = Object.keys(S.notes); if (!K.length) add('', '주운 기록이 없다. 층마다 누군가 남긴 것이 있다.'); for (const k of K) add('기록', NOTES[k][0], () => readNote(k)); $('phc').textContent = K.length + ' / ' + Object.keys(NOTES).length; }
+  if (phApp === 'sms') { const E = smsGot(); if (!E.length) add('', '받은 문자가 없다.'); for (let i = E.length - 1; i >= 0; i--) add(stamp(Math.floor(E[i].t / 1440), E[i].t % 1440), E[i].sms); }
+  if (phApp === 'body') {
+    const bar = (n, v, bad) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; el.appendChild(d); };
+    bar('체력', S.hp); bar('배부름', S.hunger); bar('수분', S.thirst); bar('기력', S.fatigue); if (S.inf > 0) bar('감염', S.inf, 1);
+    const e = eqOf(); add('손에 든 것', e ? ITEMS[e].n + ' · ' + wstat(e) : '맨손'); add('가방', invWeight().toFixed(1) + ' / ' + carry() + 'kg');
+    add('', S.inf > 0 ? (S.infHold > 0 ? '약 기운으로 열이 잠깐 멈췄다.' : '열이 조금씩 오른다. 그냥 두면 계속 오른다.') : S.hp < 60 ? '먹고 마신 게 충분하면 체력은 천천히 돌아온다.' : '지금은 괜찮다.');
+  }
+  if (phApp === 'id') {
+    const d = document.createElement('div'); d.className = 'idc'; d.innerHTML = '<small>한국산업기술대학교 학생증</small><b></b><span></span>'; d.children[1].textContent = S.ch.name; d.children[2].textContent = MAJORS[S.ch.mj] + ' · 3학년 · TIP 생활관 9층'; el.appendChild(d);
+    for (const k of S.ch.tr) { const t = TRAITS[k], r = add((t[3] ? '장점' : '단점'), t[0] + ' — ' + t[1]); if (!t[3]) r.classList.add('neg'); }
+    add('', S.deaths ? '이 폰을 쓰는 ' + (S.deaths + 1) + '번째 학생이다.' : '아직 한 번도 안 쓰러졌다.');
+  }
+  if (phApp === 'call') {
+    const ring = (n, t) => add(n, '전화 걸기', () => { sfx('call'); callMsg = n + ': ' + (noNet ? '서비스 없음이라고만 뜬다.' : t); renderPhone(); });
+    if (callMsg) add('방금', callMsg);
+    ring('엄마', '신호는 가는데 안 받는다.'); ring('도윤 선배', S.fl.doyun ? '선배 폰은 연구소 바닥에 있었다.' : '전원이 꺼져 있다고 나온다.'); ring('119', '통화량이 많아 연결이 어렵다는 안내만 되풀이된다.');
+  }
+  if (phApp === 'set') {
+    add('효과음', OPT.snd ? '켜짐 · 누르면 끈다' : '꺼짐 · 누르면 켠다', () => { OPT.snd = OPT.snd ? 0 : 1; optSave(); if (OPT.snd) { auOn(); setTimeout(() => sfx('ui'), 120); } renderPhone(); });
+    add('재난문자 소리', S.mute ? '무음 · 내 폰은 안 울린다' : '켜짐 · 문자가 오면 주변이 듣는다', () => { S.mute = !S.mute; save(); renderPhone(); });
+    add('', '아이폰은 옆면 무음 스위치가 켜져 있으면 효과음이 안 난다.');
+    add('나가기', '저장하고 처음 화면으로', () => { save(); location.reload(); });
+  }
 }
-function togglePhone() { const on = $('phone').style.display !== 'flex'; if (on && sheetOpen) closeSheet(); $('phone').style.display = on ? 'flex' : 'none'; if (on) renderPhone(); }
-$('phb').addEventListener('click', () => { if (started) togglePhone(); });
-$('phx').addEventListener('click', togglePhone);
-[...$('pht').children].forEach((b, i) => b.addEventListener('click', () => { phTab = i; renderPhone(); }));
+function openApp(k) { sfx('ui'); if (k === 'map') { togglePhone(); toggleMap(); return; } phApp = k; callMsg = ''; if (k === 'sms') S.rdS = smsGot().length; if (k === 'notes') S.rdN = Object.keys(S.notes).length; renderPhone(); $('phl').scrollTop = 0; }
+function togglePhone() { const on = !phoneOpen(); if (on && sheetOpen) closeSheet(); $('phone').style.display = on ? 'flex' : 'none'; if (on) { phApp = ''; renderPhone(); } }
+$('phb').addEventListener('click', () => { if (started) { sfx('ui'); togglePhone(); } });
+$('phq').addEventListener('click', togglePhone);
+$('phone').addEventListener('click', e => { if (e.target === $('phone')) togglePhone(); });
+$('phx').addEventListener('click', () => { sfx('ui'); if (phApp) { phApp = ''; renderPhone(); } else togglePhone(); });
+$('phk').addEventListener('click', () => { sfx('ui'); phApp = ''; renderPhone(); });
 
 /* ---------- 가구 옮기기 ----------
    거처를 꾸미는 기능의 첫 조각. 가구를 끌어다 다른 자리에 놓는다. 문 앞에 놓으면 감염자가 못 지나간다.
@@ -1774,7 +1976,7 @@ function act2(k) {
   if (k === 'track') {
     if (S.fl.track) return toast('선로는 이미 비어 있다.');
     toast('손수레를 선로 밖으로 끌어낸다. 바퀴 소리가 승강장에 울린다.', 3200); noise(pl.x, pl.y, 18, true);
-    busy = 8; busyFn = () => { S.fl.track = 1; noise(pl.x, pl.y, 18, true); toast('선로가 비었다.'); logAdd('승강장 선로를 막고 있던 손수레를 치웠다.'); save(); }; return;
+    startBusy(8, () => { S.fl.track = 1; noise(pl.x, pl.y, 18, true); toast('선로가 비었다.'); logAdd('승강장 선로를 막고 있던 손수레를 치웠다.'); save(); }, 'track', '손수레 끌어내는 중'); return;
   }
   if (k === 'train') {
     const need = []; if (I('trainkey') < 0) need.push('기관사 열쇠'); if (!S.fl.power) need.push('전기'); if (!S.fl.track) need.push('선로 정리');
@@ -1794,10 +1996,13 @@ function worldTick(dt) {
   }
   const mask = S.inv.indexOf('mask') >= 0;
   for (const z of wz) {
-    if (z.stun > 0) { z.stun -= dt; continue; } if (z.cd > 0) z.cd -= dt;
+    if (z.at > 0) z.at -= dt; if (z.hb > 0) z.hb -= dt;
+    if (z.stun > 0) { z.stun -= dt; z.wu = 0; continue; } if (z.cd > 0) z.cd -= dt;
     const dx = pl.x - z.x, dy = pl.y - z.y, d = Math.hypot(dx, dy);
+    if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
+    if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
     if (d < 16) { z.st = 'chase'; z.mem = 7; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
-    if (z.st === 'chase' && d < 0.8) { if (z.cd <= 0) { z.cd = 1.6; const bite = Math.random() < 0.3; S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); } continue; }
+    if (z.st === 'chase' && d < 0.8) { if (z.cd <= 0) zWind(z); continue; }
     let vx, vy, sp; if (z.st === 'chase') { vx = dx / d; vy = dy / d; sp = 2.5; } else { z.wt -= dt; if (z.wt <= 0) { z.wt = 2 + Math.random() * 4; z.wa += (Math.random() - 0.5) * 2; } vx = Math.cos(z.wa); vy = Math.sin(z.wa); sp = 0.6; }
     const nx = z.x + vx * sp * dt, ny = z.y + vy * sp * dt, bad = (x, y) => !!insideBuilding(x, y) || blocked(x, y);
     if (!bad(nx, ny)) { z.x = nx; z.y = ny; } else if (!bad(nx, z.y)) z.x = nx; else if (!bad(z.x, ny)) z.y = ny; else z.wa += 1.5;
@@ -1806,7 +2011,7 @@ function worldTick(dt) {
 }
 function drawWz(z) {
   g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(z.x, z.y), SY(z.x, z.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
-  blit(ZSPR[z.dir][z.stun > 0 ? 0 : 1 + ((Math.floor(z.step / 6.283 * 8) % 8) + 8) % 8], z.x, z.y);
+  const zp = zPos(z); blit(zSpr(z), zp[0], zp[1]); if (z.wu > 0) bangs.push([z.x, z.y]); if (z.hb > 0 && z.hp > 0) bars.push([z.x, z.y, z.hp / (z.mh || 100)]);
 }
 const propCache = new Map(), tmpP = [];
 function propsOf(cx, cy) {                              // 길가 소품: 가로등, 전봇대, 주차된 차. 길을 따라 24m마다 하나씩, 자리는 늘 같다
@@ -1865,12 +2070,13 @@ function drawPlaceMarks() {                             // 바깥 화면: 들어
 function switchFloor(nf) { karaT = 0; S.floor = nf; buildFloor(); initZoms(); const ar = arrive(nf); pl.x = camX = ar[0]; pl.y = camY = ar[1]; pl.dir = 2; if (!S.seenF[nf]) { S.seenF[nf] = 1; const t = FLAVOR[nf] || (nf >= 15 && nf <= 17 ? FLAVOR.w : null); if (t) { toast(t, 4200); logAdd(t); } } }
 function goStairs(dir) {
   if (hold) { toast('이걸 들고 계단은 못 간다.'); return; }
+  if (!(dir < 0 && S.floor === 7 && !S.fl.bar && !isB(S.floor) && !out(S.floor))) sfx('stairs');
   if (isB(S.floor)) { const b = bOf(S.floor), n = bFl(S.floor) + dir; if (n < 1 || n > blv(b)) return; fade(n + '층으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => { viaStairs = 1; switchFloor('b' + b.i + (n > 1 ? '_' + n : '')); viaStairs = 0; }); return; }
   if (out(S.floor)) { const nx = S.floor === 'st1' ? 'st2' : 'st1'; fade(fname(nx) + '으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => { viaStairs = 1; switchFloor(nx); viaStairs = 0; }); return; }
   const nf = S.floor + dir;
   if (dir < 0 && S.floor === 7 && !S.fl.bar) {             // 생활관 구역과 아래 공용층 사이: 누군가 계단참을 막아 두었다
     toast('계단에 책상이랑 캐비닛이 쌓여 있다. 치우는 중. 소리가 엄청 크다.', 3200); noise(pl.x, pl.y, 16, true);
-    busy = 6; busyFn = () => { S.fl.bar = 1; noise(pl.x, pl.y, 16, true); toast('한 명 지나갈 틈이 생겼다.'); logAdd('7층 계단 가구를 치웠다. 엄청 시끄러웠다.'); save(); }; return;
+    startBusy(6, () => { S.fl.bar = 1; noise(pl.x, pl.y, 16, true); toast('한 명 지나갈 틈이 생겼다.'); logAdd('7층 계단 가구를 치웠다. 엄청 시끄러웠다.'); save(); }, 'bar', '계단 가구 치우는 중'); return;
   }
   if (nf === 0 && S.inv.indexOf('masterkey') < 0) { toast('지하로 내려가는 방화셔터가 내려와 있다. 마스터키가 있어야 한다.', 3200); return; }
   fade(fname(nf) + '으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => switchFloor(nf));
@@ -1903,7 +2109,7 @@ function events() {
         for (let k = 0; k < 3; k++) { const x = 2 + ((Math.random() * 32) | 0), y = Math.random() < 0.5 ? 3 : 12; noise(x + 0.5, y + 0.5, 6, true); } } }   // 주인 없는 방의 폰들
     save(); }
 }
-function showSms(t) { $('smst').textContent = t; $('smsm').style.display = S.mute ? 'none' : 'block'; $('sms').style.display = 'block'; clearTimeout(showSms.h); showSms.h = setTimeout(() => $('sms').style.display = 'none', 9000); }
+function showSms(t) { if (!S.mute) sfx('sms'); $('smst').textContent = t; $('smsm').style.display = S.mute ? 'none' : 'block'; $('sms').style.display = 'block'; clearTimeout(showSms.h); showSms.h = setTimeout(() => $('sms').style.display = 'none', 9000); }
 $('smsx').addEventListener('click', () => { $('sms').style.display = 'none'; });
 $('smsm').addEventListener('click', () => { S.mute = true; $('sms').style.display = 'none'; toast('폰을 무음으로 돌렸다. 다음부터 내 폰은 울리지 않는다.', 3000); save(); });
 
@@ -1911,7 +2117,7 @@ $('smsm').addEventListener('click', () => { S.mute = true; $('sms').style.displa
    눈(시선이 닿을 때)과 귀(소리 반경)로 쫓는다. 문은 열지 못하고, 닫힌 문 앞에서는 두드린다. */
 const zf = new WeakMap();                              // 감염자마다의 길 찾기 지도 (저장하지 않는다)
 let sneezeT = 40;
-let zoms = [], fx = [], stepT = 0, atkCd = 0, flow = null, flowT = 0, hitT = 0, swingT = 0;
+let zoms = [], fx = [], stepT = 0, atkCd = 0, flow = null, flowT = 0, hitT = 0;
 function losT(x0, y0, x1, y1) {
   const dx = x1 - x0, dy = y1 - y0, n = Math.ceil(Math.hypot(dx, dy) * 4), ex = Math.floor(x1), ey = Math.floor(y1);
   for (let i = 1; i < n; i++) { const cx = Math.floor(x0 + dx * i / n), cy = Math.floor(y0 + dy * i / n); if (cx === ex && cy === ey) break; const t = tileAt(cx, cy); if (t === 2 || t === 0 || (t === 3 && IN.dmap[cy * IN.w + cx].st !== 'open')) return false; }
@@ -1946,18 +2152,91 @@ function noise(x, y, r, show) {                         // 소리: 벽 너머로
   if (show) fx.push({ x, y, r, t: 0, a: 0.5 });
   for (const z of zoms) { const d = Math.hypot(z.x - x, z.y - y); if (d < (losT(x, y, z.x, z.y) ? r : r * 0.55) && z.st !== 'chase') { z.st = 'inv'; z.slow = 0; z.tx = Math.floor(x); z.ty = Math.floor(y); zf.delete(z); } }
 }
-const WEAP = { axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5] };   // [피해, 다음 공격까지]
+const WEAP = { axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5], guitar: [24, 0.9], stand: [20, 0.7], umbrella: [16, 0.6], cutter: [12, 0.4], driver: [15, 0.45] };   // [피해, 다음 공격까지]
+const WDUR = { axe: 70, bat: 45, hammer: 80, pipe: 90, crowbar: 120, shovel: 60, cue: 12, baton: 100, dumbbell: 150, ext: 40, golfclub: 25, wrench: 110, pan: 50, knife: 30, scissors: 18, guitar: 6, stand: 10, umbrella: 14, cutter: 10, driver: 40 };   // 몇 번 치면 망가지나
+const WHIT = { knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
+const eqOf = () => (S.eq && S.inv.indexOf(S.eq) >= 0 ? S.eq : null);
+const durOf = id => (S.du && S.du[id] != null ? S.du[id] : WDUR[id]);          // 같은 종류가 여러 개여도 쓰던 것 하나의 내구만 따로 센다
+const ammoOf = id => S.inv.filter(v => v === RANGED[id][0]).length;
+const dir8 = (dx, dy) => ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
 function bestWeapon() { let b = null; for (const k in WEAP) if (S.inv.indexOf(k) >= 0 && (!b || WEAP[k][0] > WEAP[b][0])) b = k; return b; }
+function syncEq() {                                     // 든 것이 가방에서 없어졌으면 맨손. 일부러 집어넣은 게 아니면 가진 것 중 제일 센 걸 든다
+  if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null;
+  if (!S.eqM && !S.eqOff) { const b = bestWeapon(); if (b && b !== S.eq && (!S.eq || !WEAP[S.eq] || WEAP[b][0] > WEAP[S.eq][0])) { S.eq = b; if (started && !sheetOpen && !fading) toast(eul(ITEMS[b].n) + ' 손에 들었다.', 1600); } }   // 직접 고른 적이 없으면 더 센 걸 주울 때마다 바꿔 든다
+}
+function equip(id) { if (S.eq === id) { S.eq = null; S.eqOff = 1; } else { S.eq = id; S.eqOff = 0; S.eqM = 1; } sfx('equip'); save(); }
+function wstat(id) {                                    // 가방과 설명에 쓰는 한 줄
+  if (WEAP[id]) return '공격 ' + WEAP[id][0] + ' · 간격 ' + WEAP[id][1] + '초 · 내구 ' + durOf(id) + '/' + WDUR[id];
+  if (RANGED[id]) { const R0 = RANGED[id]; return '공격 ' + R0[1] + ' · 사거리 ' + R0[2] + 'm · ' + (id === 'baseball' ? '' : ITEMS[R0[0]].n + ' ') + ammoOf(id) + (id === 'baseball' ? '개' : '발'); }
+  return '';
+}
+function wear(wp) {                                     // 칠 때마다 닳는다. 다 닳으면 부서지고 다음 것을 든다
+  if (!S.du) S.du = {}; const d = durOf(wp) - 1;
+  if (d > 0) { S.du[wp] = d; if (d === Math.ceil(WDUR[wp] * 0.2)) toast(iga(ITEMS[wp].n) + ' 곧 망가질 것 같다.', 1800); return; }
+  delete S.du[wp]; S.inv.splice(S.inv.indexOf(wp), 1); S.eq = null; sfx('brk'); const nx = bestWeapon(); S.eqM = 0; if (nx) { S.eq = nx; S.eqOff = 0; }
+  toast(iga(ITEMS[wp].n) + ' 망가졌다. ' + (nx ? ro(ITEMS[nx].n) + ' 바꿔 들었다.' : '이제 맨손이다.'), 2800);
+}
+let aim = null;
+function aimFind() {                                    // 공격 버튼이 노릴 감염자: 쏘는 걸 들었으면 사거리 안 가장 가까운 것, 아니면 팔 닿는 곳에서 바라보는 쪽
+  aim = null; if (!started || hold) return;
+  const inS = S.scene === 'in', A = inS ? zoms : wz, e = eqOf(), R0 = e && RANGED[e] && S.inv.indexOf(RANGED[e][0]) >= 0 ? RANGED[e] : null;
+  const fa = pl.dir * Math.PI / 4, fcx = Math.cos(fa), fcy = Math.sin(fa), reach = e && WEAP[e] && WVIS[e] && WVIS[e][0] === 'long' ? 2.05 : 1.9;
+  let bd = 99, bz = null;
+  if (R0) {
+    for (const z of A) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < bd && d < R0[2] && (!inS || (visNear(Math.floor(z.x), Math.floor(z.y)) && losT(pl.x, pl.y, z.x, z.y)))) { bd = d; bz = z; } }
+    if (bz) { aim = { z: bz, rw: e, label: ITEMS[e].n + (e === 'baseball' ? ' 던지기' : ' 쏘기') + ' (' + ammoOf(e) + ')' }; return; }
+  }
+  for (const z of A) { const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy); if (d >= reach || (inS && !losT(pl.x, pl.y, z.x, z.y))) continue; const sc = d - 0.35 * (dx * fcx + dy * fcy) / (d || 1); if (sc < bd) { bd = sc; bz = z; } }
+  if (bz) { const wp = e && WEAP[e] ? e : null; aim = { z: bz, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; }
+}
+function atkPress() {                                   // 공격 버튼: 노릴 게 없어도 휘두른다
+  if (!started || fading || sheetOpen || mapOpen || phoneOpen() || $('cc').style.display === 'block') return;
+  if (busy > 0) { if (busyKey) cancelBusy(); else return; }
+  if (hold) { toast('들고 있는 것부터 내려놔야 한다.', 1400); return; }
+  if (atkCd > 0) return;
+  aimFind(); const e = eqOf();
+  if (aim && aim.rw) return shoot(aim.z, aim.rw);
+  if (aim) return attack(aim.z);
+  if (e && RANGED[e]) { atkCd = 0.35; toast(S.inv.indexOf(RANGED[e][0]) < 0 ? iga(ITEMS[RANGED[e][0]].n) + ' 없다.' : '쏠 만한 게 안 보인다.', 1100); return; }
+  const wp = e && WEAP[e] ? e : null; atkCd = (wp ? WEAP[wp][1] : 0.7) * 0.7; swing(wp ? 'melee' : 'push', wp); sfx('swing'); noise(pl.x, pl.y, 2.5); S.fatigue = clamp100(S.fatigue - 0.3);
+}
 function attack(z) {
-  if (atkCd > 0) return; const wp = bestWeapon(), dmg = (wp ? WEAP[wp][0] : 6) * (has('brawl') ? 1.15 : 1); atkCd = wp ? WEAP[wp][1] : 0.7; swingT = 0.18;
-  let dx = z.x - pl.x, dy = z.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; pl.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+  if (atkCd > 0) return; const e = eqOf(), wp = e && WEAP[e] ? e : null, dmg = Math.round((wp ? WEAP[wp][0] : 6) * (has('brawl') ? 1.15 : 1)); atkCd = wp ? WEAP[wp][1] : 0.7;
+  let dx = z.x - pl.x, dy = z.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; pl.dir = dir8(dx, dy);
   const inW = S.scene === 'world';
   for (let s = 0; s < (wp ? 4 : 9); s++) { const nx = z.x + dx * 0.15, ny = z.y + dy * 0.15; if (inW ? !!insideBuilding(nx, ny) : solidIn(Math.floor(nx), Math.floor(ny))) break; z.x = nx; z.y = ny; }
+  if (!z.mh) z.mh = Math.max(100, z.hp); z.hb = 3; z.wu = 0;                                          // 맞으면 덮치려던 동작이 끊긴다
   z.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); z.hp -= dmg; z.st = 'chase'; z.mem = 8; S.fatigue = clamp100(S.fatigue - (wp ? 1.6 : 0.8)); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
+  swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove'); marks.push({ x: z.x, y: z.y, t0: performance.now(), txt: '-' + dmg });
+  if (wp) wear(wp);
   zfin(z);
 }
+function zWind(z) { if (!S.fl.tipW) { S.fl.tipW = 1; toast('느낌표가 뜨면 곧 덮친다. 그 사이에 물러나면 피한다.', 3600); } z.wu = 0.38; z.ak = Math.random() < 0.3 ? 'bite' : 'claw'; z.dir = dir8(pl.x - z.x, pl.y - z.y); sfx('snarl'); }
+function zHit(z, d) {                                   // 팔을 들었다가 덮친다. 그 틈에 물러나면 헛친다
+  z.wu = 0; z.cd = 1.6; z.at = 0.4; z.dir = dir8(pl.x - z.x, pl.y - z.y);
+  if (d > 1.25) { marks.push({ x: pl.x, y: pl.y, t0: performance.now(), txt: '피했다', col: '#f4f1ea' }); return; }
+  const bite = z.ak === 'bite';
+  S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); sfx(bite ? 'bite' : 'claw'); sfx('hurt');
+  if (busy > 0 && busyKey) cancelBusy(true);
+  if (phoneOpen()) togglePhone();                        // 폰 보다가 맞으면 폰부터 내린다
+}
+const marks = [], bangs = [], bars = [], shots = [];
+function drawCombat() {                                 // 노린 대상 고리, 체력 막대, 덮치기 직전 느낌표, 떠오르는 숫자, 날아가는 것
+  const now = performance.now(), top = 1.95 * HK * Z; u.textAlign = 'center'; u.textBaseline = 'middle';
+  if (aim && started && !sheetOpen) { const z = aim.z; u.strokeStyle = 'rgba(210,85,58,.95)'; u.lineWidth = 2; u.beginPath(); u.ellipse(SX(z.x, z.y), SY(z.x, z.y), Z * 0.52, Z * 0.26, 0, 0, 7); u.stroke(); }
+  for (const b of bars) { const x = Math.round(SX(b[0], b[1])), y = Math.round(SY(b[0], b[1]) - top - 4); u.fillStyle = 'rgba(24,28,34,.85)'; u.fillRect(x - 18, y - 3, 36, 7); u.fillStyle = '#d2553a'; u.fillRect(x - 17, y - 2, Math.round(34 * clamp(b[2], 0, 1)), 5); } bars.length = 0;
+  u.font = '900 16px Pretendard, sans-serif';
+  for (const b of bangs) { const x = SX(b[0], b[1]), y = SY(b[0], b[1]) - top - 18; u.fillStyle = '#b5482f'; u.beginPath(); u.arc(x, y, 11, 0, 7); u.fill(); u.fillStyle = '#fff'; u.fillText('!', x, y + 1); } bangs.length = 0;
+  u.font = '800 15px Pretendard, sans-serif';
+  for (let i = marks.length - 1; i >= 0; i--) { const m = marks[i], k = (now - m.t0) / 750; if (k >= 1) { marks.splice(i, 1); continue; } const x = SX(m.x, m.y), y = SY(m.x, m.y) - top - 20 - k * 26; u.globalAlpha = 1 - k * k; u.lineWidth = 3; u.strokeStyle = 'rgba(24,28,34,.85)'; u.strokeText(m.txt, x, y); u.fillStyle = m.col || '#ffd9a8'; u.fillText(m.txt, x, y); } u.globalAlpha = 1;
+  for (let i = shots.length - 1; i >= 0; i--) { const s = shots[i], k = (now - s.t0) / 120; if (k >= 1) { shots.splice(i, 1); continue; } const h = 1.25 * HK * Z, x0 = SX(s.x0, s.y0), y0 = SY(s.x0, s.y0) - h, x1 = SX(s.x1, s.y1), y1 = SY(s.x1, s.y1) - h, a = Math.max(0, k - 0.4); u.strokeStyle = 'rgba(255,255,255,.95)'; u.lineWidth = 2.5; u.beginPath(); u.moveTo(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a); u.lineTo(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); u.stroke(); }
+}
+/* 오래 걸리는 일: 움직이거나 버튼을 다시 누르면 멈추고, 한 만큼은 남는다 */
+let busyKey = '', busyLab = '', dragT = 0, stepN = 0; const PROG = {};
+function startBusy(sec, fn, key, lab) { busy = Math.max(0.4, sec - (PROG[key] || 0)); busyMax = sec; busyKey = key; busyLab = lab; dragT = 0; busyFn = () => { delete PROG[key]; fn(); }; }
+function cancelBusy(quiet) { if (!(busy > 0) || !busyKey) return; PROG[busyKey] = busyMax - busy; busy = 0; busyFn = null; busyKey = ''; sfx('put'); if (!quiet) toast('하던 걸 멈췄다. 다시 하면 이어서 한다.', 1800); }
 function zfin(z) {
-  const inW = S.scene === 'world';
+  const inW = S.scene === 'world'; if (z.hp <= 0) sfx('kill');
   if (z.hp <= 0 && inW) { wz.splice(wz.indexOf(z), 1); if (Math.random() < 0.4 && invWeight() + 0.05 <= carry()) { S.inv.push('sample'); toast('검체를 챙겼다.', 1400); } if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다. 손이 아직 떨린다.'); } save(); return; }
   if (z.hp <= 0) {
     zoms.splice(zoms.indexOf(z), 1); const R = Math.random, L = []; if (R() < 0.55) L.push('sample'); for (const it of ['mask', 'lighter', 'coins', 'cigar']) if (R() < 0.22) L.push(it);
@@ -1969,26 +2248,29 @@ function zfin(z) {
   }
 }
 function die(why) {
-  if (fading) return; closeSheet(); if (hold) placeHold(true); const bag = S.inv.filter(v => v !== 'phone');
+  if (fading) return; closeSheet(); if (phoneOpen()) togglePhone(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
   if (S.scene === 'world' && bag.length) { if (!S.wd) S.wd = []; S.wd.push({ x: pl.x, y: pl.y, L: bag }); }
   if (S.scene === 'in') { addDrop(pl.x, pl.y, '떨어진 가방', bag); if (why === 'turn') zoms.push({ x: pl.x, y: pl.y, hp: 100, st: 'idle', dir: pl.dir, step: 0, stun: 3, cd: 0, mem: 0, wt: 3, bt: 0, ht: 0, ex: 1 }); }
   S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라 돌아오지 못했다.' : '쓰러졌다.') + ' 9층 다른 방 학생이 이어서 한다.');
   fade(why === 'turn' ? '열이 계속 오르더니 정신이 끊겼다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.' : '더는 못 일어났다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.', () => {
     S.scene = 'in'; S.inv = ['phone', 'mask']; S.hp = 100; S.inf = 0; S.infHold = 0; S.hunger = 60; S.thirst = 60; S.fatigue = 80; passTime(120);
     S.floor = 9; buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; for (const z of zoms) { z.st = 'idle'; z.mem = 0; }
-    const trs = nextStudent(); toast(MAJORS[S.ch.mj] + ' 학생으로 다시 시작한다. ' + trs + '. 두고 온 가방은 쓰러진 자리에 남아 있다.', 5200);
+    S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; started = false; openCreator(true);                 // 다음 학생도 이름과 특성을 직접 정한다
   });
 }
 function zomTick(dt) {
-  if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt; if (swingT > 0) swingT -= dt;
+  if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt;
   if (karaT > 0) { const b = Math.floor(karaT / 1.5); karaT -= dt; if (Math.floor(karaT / 1.5) !== b) noise(karaP[0], karaP[1], 22, true); }   // 노래방 반주: 층 전체를 끌어모으는 미끼
   for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t > 0.7) fx.splice(i, 1); }
   flowT -= dt; if (flowT <= 0 || !flow) { flowT = 0.3; flow = bfs(Math.floor(pl.x), Math.floor(pl.y)); }
   const w = IN.w, mask = S.inv.indexOf('mask') >= 0;
   if (has('rhin')) { sneezeT -= dt; if (sneezeT <= 0) { sneezeT = 50 + Math.random() * 90; noise(pl.x, pl.y, 4.5, true); toast('재채기가 터졌다.', 1400); } }
   for (const z of zoms) {
-    if (z.stun > 0) { z.stun -= dt; continue; } if (z.cd > 0) z.cd -= dt;
+    if (z.at > 0) z.at -= dt; if (z.hb > 0) z.hb -= dt;
+    if (z.stun > 0) { z.stun -= dt; z.wu = 0; continue; } if (z.cd > 0) z.cd -= dt;
     const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = d < 10 && losT(z.x, z.y, pl.x, pl.y);
+    if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
+    if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
     if (see) { z.st = 'chase'; z.mem = 6; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); }   // 가까이서 기침을 맞으면 감염도가 오른다
     else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
     let F = null, sp = 0;
@@ -1997,7 +2279,7 @@ function zomTick(dt) {
     else { z.wt -= dt; if (z.wt <= 0) { z.wt = 3 + Math.random() * 5; z.tx = Math.floor(z.x) + ((Math.random() * 5) | 0) - 2; z.ty = Math.floor(z.y) + ((Math.random() * 5) | 0) - 2; if (!solidIn(z.tx, z.ty) && IN.room[z.ty * w + z.tx] !== 'home') { z.st = 'inv'; zf.delete(z); z.slow = 1; } } continue; }
     const cx = Math.floor(z.x), cy = Math.floor(z.y), here = F[cx + cy * w];
     if (z.st === 'chase' && d < 0.8) {                    // 붙었다: 할퀴거나 문다
-      if (z.cd <= 0) { z.cd = 1.6; const bite = Math.random() < 0.3; S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); }
+      if (z.cd <= 0) zWind(z);
       continue;
     }
     if (here < 0) {                                       // 길이 없다: 닫힌 문 너머. 그 자리에서 두드린다
@@ -2021,7 +2303,7 @@ function drawZomsAt(d) {
   for (const z of zoms) if (Math.floor(z.x) + Math.floor(z.y) === d && stOf(Math.floor(z.x), Math.floor(z.y)) === 2) {
     g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(z.x, z.y), SY(z.x, z.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
     if (z.who) tags.push([z.who, z.x, z.y]);
-    const moving = z.st !== 'idle' && z.stun <= 0; blit(ZSPR[z.dir][moving ? 1 + ((Math.floor(z.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0], z.x, z.y);
+    const zp = zPos(z); blit(zSpr(z), zp[0], zp[1]); if (z.wu > 0) bangs.push([z.x, z.y]); if (z.hb > 0 && z.hp > 0) bars.push([z.x, z.y, z.hp / (z.mh || 100)]);
   }
 }
 let tags = [];
@@ -2030,6 +2312,7 @@ function drawFx() {
   if (S.ch.name) { const nx = SX(pl.x, pl.y), ny = SY(pl.x, pl.y) - 1.92 * HK * Z; u.font = '700 11px Pretendard, sans-serif'; u.textAlign = 'center'; const tw = u.measureText(S.ch.name).width + 10; u.fillStyle = 'rgba(24,28,34,.55)'; u.fillRect(nx - tw / 2, ny - 13, tw, 16); u.fillStyle = '#fff'; u.fillText(S.ch.name, nx, ny - 1); }
   for (const f of fx) { const k = f.t / 0.7, r = f.r * (0.25 + 0.75 * k) * Z * 1.414; u.strokeStyle = 'rgba(244,241,234,' + (f.a * (1 - k)).toFixed(3) + ')'; u.lineWidth = 2; u.beginPath(); u.ellipse(SX(f.x, f.y), SY(f.x, f.y), r, r / 2, 0, 0, 7); u.stroke(); }
   if (hitT > 0) { const a = hitT / 0.35 * 0.5; const gr = u.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62); gr.addColorStop(0, 'rgba(181,72,47,0)'); gr.addColorStop(1, 'rgba(181,72,47,' + a.toFixed(3) + ')'); u.fillStyle = gr; u.fillRect(0, 0, W, H); }
+  drawCombat();
 }
 
 /* ---------- 캐릭터 만들기 ----------
@@ -2068,8 +2351,11 @@ function ccFill() {
   $('reroll').textContent = c.rr > 0 ? '다시 뽑기 · ' + c.rr + '번 남음' : '다시 뽑기 끝'; $('reroll').disabled = c.rr <= 0;
   $('ccname').textContent = $('nick').value.trim() || '학생'; $('ccmajor').textContent = MAJORS[c.mj] + ' · 3학년';
 }
-function openCreator() {
-  S.ch = { name: '', hair: 0, hc: 0, jk: 0, pt: 0, mj: 0, tr: rollTraits(), rr: 3 }; applyLook(); $('nick').value = '';
+let ccMode = 'new';
+function openCreator(re) {                             // re: 쓰러진 뒤 다음 학생. 이름은 이어받고 나머지는 다시 정한다
+  const r = n => (Math.random() * n) | 0, nm = re ? S.ch.name : ''; ccMode = re ? 're' : 'new';
+  S.ch = re ? { name: nm, hair: r(HAIRS.length), hc: r(HCOL.length), jk: r(JCOL.length), pt: r(PCOL.length), mj: r(MAJORS.length), tr: rollTraits(), rr: 3 } : { name: '', hair: 0, hc: 0, jk: 0, pt: 0, mj: 0, tr: rollTraits(), rr: 3 };
+  applyLook(); $('nick').value = nm; $('cc').querySelector('h2').textContent = re ? '다음 학생 정하기' : '캐릭터 만들기'; $('ccgo').textContent = re ? '이 학생으로 이어서 하기' : '이 학생으로 시작';
   $('start').style.display = 'none'; $('cc').style.display = 'block'; ccFill(); clearInterval(ccT); ccT = setInterval(ccDraw, 110); ccDraw();
 }
 $('nick').addEventListener('input', () => { $('ccname').textContent = $('nick').value.trim() || '학생'; });
@@ -2160,11 +2446,11 @@ if (TOUCH) { $('nick').readOnly = true; $('nick').setAttribute('inputmode', 'non
 $('nick').addEventListener('click', () => { if (TOUCH) { $('nick').blur(); kbOpen($('nick').value, s => { $('nick').value = s; $('ccname').textContent = s || '학생'; }); } });
 $('nick').addEventListener('blur', () => setTimeout(unscroll, 100));
 $('reroll').addEventListener('click', () => { if (S.ch.rr > 0) { S.ch.rr--; S.ch.tr = rollTraits(); ccFill(); } });
-$('ccgo').addEventListener('click', () => { S.ch.name = $('nick').value.trim() || '학생'; clearInterval(ccT); $('cc').style.display = 'none'; newGame(); });
-function nextStudent() {                                // 죽으면 같은 층의 다른 학생이 된다: 이름만 남고 나머지는 새로 정해진다
-  const r = n => (Math.random() * n) | 0; S.ch = { name: S.ch.name, hair: r(HAIRS.length), hc: r(HCOL.length), jk: r(JCOL.length), pt: r(PCOL.length), mj: r(MAJORS.length), tr: rollTraits(), rr: 0 }; applyLook();
-  return S.ch.tr.map(k => TRAITS[k][0]).join(', ');
-}
+$('ccgo').addEventListener('click', () => {
+  S.ch.name = $('nick').value.trim() || '학생'; clearInterval(ccT); $('cc').style.display = 'none';
+  if (ccMode === 're') { S.ch.rr = 0; started = true; toast(MAJORS[S.ch.mj] + ' ' + S.ch.name + '. 9층 다른 방에서 다시 나선다. 두고 온 가방은 쓰러진 자리에 그대로 있다.', 5200); save(); return; }
+  newGame();
+});
 
 /* ---------- 점검용 자동 플레이 ----------
    주소에 play=1을 붙였을 때만 돈다. 스틱 값과 버튼을 실제 입력과 같은 경로로 넣어 912호에서 현관 밖까지 걸어 본다. */
@@ -2215,17 +2501,17 @@ async function runBot3() {                              // 건물 점검: 종류
   if (comm) {
     await enterB(comm); await walk(6.5, 7.5, 20); S.inv.push('slingshot'); for (let i = 0; i < 6; i++) S.inv.push('marble');
     const mk = d => { const z = { x: pl.x + d, y: 7.5, hp: 100, st: 'idle', dir: 4, step: 0, stun: 9, cd: 0, mem: 0, wt: 9, bt: 9, ht: 9 }; zoms.push(z); return z; };
-    let z = mk(6); await sleep(300); const t1 = target && target.rw, l1 = target && target.label; let shots = 0; for (let k = 0; k < 12 && zoms.indexOf(z) >= 0 && S.inv.indexOf('marble') >= 0; k++) { z.stun = 9; if (target && target.rw) { act(); shots++; } await sleep(1000); }
+    S.eq = 'slingshot'; let z = mk(6); await sleep(300); const t1 = aim && aim.rw, l1 = aim && aim.label; let shots = 0; for (let k = 0; k < 12 && zoms.indexOf(z) >= 0 && S.inv.indexOf('marble') >= 0; k++) { z.stun = 9; if (aim && aim.rw) { atkPress(); shots++; } await sleep(1000); }
     ok('새총 [' + l1 + '] ' + shots + '발, 남은 구슬 ' + S.inv.filter(v => v === 'marble').length + ', 감염자 체력 ' + (zoms.indexOf(z) >= 0 ? Math.round(z.hp) : '쓰러짐'), t1 === 'slingshot' && shots > 0 && S.inv.filter(v => v === 'marble').length === 6 - shots && (zoms.indexOf(z) < 0 || z.hp < 100));
-    zoms.length = 0; S.inv.push('pistol'); for (let i = 0; i < 6; i++) S.inv.push('ammo38'); z = mk(3); await sleep(300); const t2 = target && target.rw, l2 = target && target.label; for (let k = 0; k < 4 && zoms.indexOf(z) >= 0; k++) { z.stun = 9; if (target && target.rw) act(); await sleep(1000); }
+    zoms.length = 0; S.inv.push('pistol'); for (let i = 0; i < 6; i++) S.inv.push('ammo38'); S.eq = 'pistol'; z = mk(3); await sleep(300); const t2 = aim && aim.rw, l2 = aim && aim.label; for (let k = 0; k < 4 && zoms.indexOf(z) >= 0; k++) { z.stun = 9; if (aim && aim.rw) atkPress(); await sleep(1000); }
     ok('권총 [' + l2 + '] 남은 탄 ' + S.inv.filter(v => v === 'ammo38').length, t2 === 'pistol' && zoms.indexOf(z) < 0 && S.inv.filter(v => v === 'ammo38').length < 6);
-    zoms.length = 0; S.inv.push('baseball'); S.inv = S.inv.filter(v => v !== 'pistol' && v !== 'slingshot'); z = mk(5); await sleep(300); const l3 = target && target.label; if (target && target.rw) act(); await sleep(400);
+    zoms.length = 0; S.inv.push('baseball'); S.inv = S.inv.filter(v => v !== 'pistol' && v !== 'slingshot'); S.eq = 'baseball'; z = mk(5); await sleep(300); const l3 = aim && aim.label; if (aim && aim.rw) atkPress(); await sleep(400);
     ok('야구공 [' + l3 + '] 던진 뒤 가방에 ' + S.inv.filter(v => v === 'baseball').length + '개, 바닥에 ' + IN.drops.length + '개', /던지기/.test(l3 || '') && S.inv.indexOf('baseball') < 0); zoms.length = 0; await leave();
   }
   const pb = pickB(b => b.m === 'police'); S.scene = 'world'; await enterB(pb); S.zf[S.floor] = null; initZoms(); await sleep(150);
   S.inv = S.inv.filter(v => v !== 'pistol' && v !== 'ammo38'); const cop = zoms.find(q => q.who === '경찰관'); for (const q of zoms.slice()) if (q !== cop) zoms.splice(zoms.indexOf(q), 1);
   const ad = IN.doors.find(d => d.key === 'armkey'); ok('지구대(' + bname(pb) + '): 경찰관 ' + !!cop + ', 무기고 문 ' + (ad ? ad.st : '없음'), !!cop && !!ad && ad.st === 'locked');
-  if (cop && ad) { await walk(cop.x - 1, cop.y, 40); cop.stun = 9; cop.hp = 5; for (let k = 0; k < 30 && zoms.indexOf(cop) >= 0; k++) { if (target && target.z) act(); await sleep(120); } const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll();
+  if (cop && ad) { await walk(cop.x - 1, cop.y, 40); cop.stun = 9; cop.hp = 5; for (let k = 0; k < 30 && zoms.indexOf(cop) >= 0; k++) { atkCd = 0; if (aim && aim.z) atkPress(); await sleep(120); } const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll();
     ok('경찰관에게서 무기고 열쇠', S.inv.indexOf('armkey') >= 0);
     await walk(ad.x + 0.5, ad.y < 7 ? 7.4 : 8.6, 40); pl.dir = ad.y < 7 ? 6 : 2; await sleep(80); await press(t => t.door === ad); await sleep(150); ok('무기고 문 열기', ad.st === 'open');
     await goUse(o => o.fix === 'gun'); await takeAll(); ok('무기고에서 권총과 탄 ' + S.inv.filter(v => v === 'ammo38').length + '발', S.inv.indexOf('pistol') >= 0 && S.inv.filter(v => v === 'ammo38').length === 12); }
@@ -2264,7 +2550,7 @@ async function runBot2(calm) {                          // 2막 점검: 실제 �
   ok('목표: 역으로', /정왕역으로/.test(goalText()));
   const x0 = pl.x, y0 = pl.y; jx = 0; jy = -1; pl.run = true; await sleep(2500); jx = jy = 0; ok('바깥 걷기 ' + Math.hypot(pl.x - x0, pl.y - y0).toFixed(1) + 'm', Math.hypot(pl.x - x0, pl.y - y0) > 4);
   for (let i = 0; i < 60; i++) worldTick(1.2); S.hp = 100; ok('바깥 감염자 ' + wz.length + '명', wz.length >= 3);
-  if (wz.length) { const z = wz[0]; z.x = pl.x + 1; z.y = pl.y; await sleep(200); const tz = !!(target && target.z); const n0 = wz.length; if (tz) { target.z.hp = 5; act(); } await sleep(200); ok('바깥에서 감염자 쓰러뜨리기(버튼 ' + tz + ')', wz.length === n0 - 1); }
+  if (wz.length) { const z = wz[0]; z.x = pl.x + 1; z.y = pl.y; await sleep(200); const tz = !!(aim && aim.z); const n0 = wz.length; if (tz) { aim.z.hp = 5; atkCd = 0; atkPress(); } await sleep(200); ok('바깥에서 감염자 쓰러뜨리기(버튼 ' + tz + ')', wz.length === n0 - 1); }
   if (wz.length) { const z = wz[0], h0 = S.hp; z.x = pl.x + 0.5; z.y = pl.y; z.stun = 0; z.cd = 0; keep = false; await sleep(900); ok('바깥에서 맞기 hp' + Math.round(h0) + '→' + Math.round(S.hp), S.hp < h0); S.hp = 100; keep = true; }
   clear(); wz.length = 0;
   ok('주유소 들어가기', await goPlace('gs')); ok('주유소 진입 문구/이름: ' + $('where').firstElementChild.textContent, /주유소$/.test($('where').firstElementChild.textContent));
@@ -2274,7 +2560,7 @@ async function runBot2(calm) {                          // 2막 점검: 실제 �
   if (calm) { buildFloor(); S.zf.st1 = null; initZoms(); for (const z of zoms.slice()) if (!z.who) zoms.splice(zoms.indexOf(z), 1); }
   const so = IN.doors.find(d => d.key === 'stationcard'); ok('역무실 문 잠김', !!so && so.st === 'locked');
   const sm = zoms.find(z => z.who === '역무원'); ok('역무원이 대합실에 있다', !!sm);
-  if (sm) { await walk(sm.x - 1, sm.y, 40); sm.stun = 9; sm.hp = 5; await sleep(150); for (let k = 0; k < 30 && zoms.indexOf(sm) >= 0; k++) { if (target && target.z) act(); await sleep(120); } await sleep(200); const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll(); }
+  if (sm) { await walk(sm.x - 1, sm.y, 40); sm.stun = 9; sm.hp = 5; await sleep(150); for (let k = 0; k < 30 && zoms.indexOf(sm) >= 0; k++) { atkCd = 0; if (aim && aim.z) atkPress(); await sleep(120); } await sleep(200); const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll(); }
   clear();
   ok('역무원 출입증 [alive' + (zoms.indexOf(sm) >= 0) + ' pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' sm' + (sm ? sm.x.toFixed(1) + ',' + sm.y.toFixed(1) + ' hp' + sm.hp : '') + ' drops' + IN.drops.length + ' tgt' + (target ? target.label : '-') + ']', S.inv.indexOf('stationcard') >= 0);
   if (so) { await walk(so.x + 0.5, 7.4, 40); pl.dir = 6; await sleep(80); await press(t => t.door === so); await sleep(150); ok('출입증으로 역무실 문', so.st === 'open'); }
@@ -2290,7 +2576,7 @@ async function runBot2(calm) {                          // 2막 점검: 실제 �
   ok('열차 출발, 2막 끝(끝 화면 ' + cardOn + ')', warned && S.fl.left === 1 && !S.fl.act2 && started && $('intro').style.display === 'none');
   await goUse(o => o.k === 'stairs' && o.dir === -1, '계단'); await waitFor(() => S.floor === 'st1' && !fading, 5); clear(); ok('대합실로 내려와 계단 앞 도착 ' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1), S.floor === 'st1' && pl.y < 6);
   ok('역에서 나가기', await leave());
-  keep = false; const inv0 = S.inv.filter(v => v !== 'phone').length; S.hp = 0; S.scene = 'world'; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300);
+  keep = false; const inv0 = S.inv.filter(v => v !== 'phone').length; S.hp = 0; S.scene = 'world'; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300); if ($('cc').style.display === 'block') $('ccgo').click(); await sleep(200);
   ok('길에서 쓰러지면 가방이 길에 남는다(' + inv0 + '개)', S.wd && S.wd.length === 1 && S.wd[0].L.length === inv0 && S.floor === 9 && S.scene === 'in');
   S.floor = 1; buildFloor(); initZoms(); clear(); pl.x = camX = 17.5; pl.y = camY = 11.5; await sleep(200); await goUse(o => o.k === 'exit', '현관'); await waitFor(() => S.scene === 'world' && !fading, 5); ok('새 학생은 열쇠 없이도 현관으로 나간다 [pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' f' + S.floor + ' ex' + IN.list.filter(o => o.k === 'exit').map(o => o.x + ',' + o.y).join(';') + ' tgt' + (target ? target.label : '-') + ' sheet' + sheetOpen + ' map' + mapOpen + ' fading' + fading + ' st' + started + ' cc' + $('cc').style.display + ' busy' + busy + ' hold' + !!hold + ' sc' + S.scene + ']', S.scene === 'world');
   clear(); const b = S.wd[0]; pl.x = camX = b.x + 0.8; pl.y = camY = b.y; await sleep(250); const tb = !!(target && target.wd); if (tb) act(); await sleep(150); ok('떨어진 가방 줍기(버튼 ' + tb + ')', S.inv.indexOf('trainkey') >= 0);
@@ -2308,7 +2594,7 @@ async function runBot(calm) {
       if (here < 0) { jx = jy = 0; return false; }
       if (here > 0) { let bd = here; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = Fd[cx + ax + (cy + ay) * IN.w]; if (v >= 0 && v < bd) { bd = v; gx = cx + ax + 0.5; gy = cy + ay + 0.5; } } }
       const wx = gx - pl.x, wy = gy - pl.y; jx = wx - wy; jy = (wx + wy) / 2; const m = Math.hypot(jx, jy) || 1; jx /= m; jy /= m;
-      if (!calm && target && target.z) { jx = jy = 0; act(); }                                 // 감염자가 붙으면 멈춰서 싸운다
+      if (!calm && aim && aim.z) { jx = jy = 0; atkPress(); }                                 // 감염자가 붙으면 멈춰서 싸운다
       await sleep(30);
     }
     jx = jy = 0; await sleep(80); return Math.hypot(pl.x - tx, pl.y - ty) < 0.7;
@@ -2328,7 +2614,7 @@ async function runBot(calm) {
   await walk(8.5, 10.5); pl.dir = 0; await sleep(80); const mvOn = $('mvb').style.display, sh = target && target.o; $('mvb').click(); await sleep(60); const held = hold === sh && !!sh; await walk(7.5, 11.5); pl.dir = 0; await sleep(60); await press(t => t.place); await sleep(60); buildFloor(); initZoms(); clear();
   ok('신발장 옮기기(버튼 ' + mvOn + ', 듦 ' + held + ')', held && !hold && !!S.mv['f9:9,10'] && IN.o[11 * IN.w + 8] && IN.o[11 * IN.w + 8].k === 'shoe' && !IN.o[10 * IN.w + 9]);
   await walk(8.5, 13.3); await press(t => t.o && /책상/.test(t.label)); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); const rd = $('reader').style.display; $('rdx').click(); $('sheetx').click(); await sleep(80); ok('책상에서 포스트잇 줍고 읽기(' + rd + ')', !!S.notes.post && S.log.length > 0);
-  $('phb').click(); await sleep(50); const pc = $('phl').children.length; $('pht').children[1].click(); await sleep(30); const nc = $('phl').children.length; $('phx').click(); ok('폰 열기: 일지 ' + pc + '줄, 기록 ' + nc + '개', pc > 0 && nc === 1 && $('phone').style.display === 'none');
+  $('phb').click(); await sleep(50); openApp('log'); const pc = $('phl').children.length; openApp('notes'); await sleep(30); const nc = $('phl').children.length; togglePhone(); ok('폰 열기: 일지 ' + pc + '줄, 기록 ' + nc + '개', pc > 0 && nc === 1 && $('phone').style.display === 'none');
   await walk(7.5, 10.2); await press(t => t.door); await sleep(100); ok('912호 문 열기', IN.dmap[9 * IN.w + 7].st === 'open');
   await down(8); await down(7);
   await walk(16.5, 3.5); await press(t => t.o && t.o.dir === -1); await sleep(200); const wasBusy = busy > 0; await waitFor(() => S.fl.bar, 8); ok('7층 계단 가구 치우기(진행 ' + wasBusy + ')', !!S.fl.bar && S.floor === 7);
@@ -2339,7 +2625,7 @@ async function runBot(calm) {
   ok('5층 목표 문구', goalText() === '불 켜진 연구소에서 도윤 선배를 찾는다');
   S.zf[5].push({ x: 22.5, y: 3.5, hp: 170, who: '도윤 선배', st: 'idle', dir: 0, step: 0, stun: 99, cd: 0, mem: 0, wt: 9, bt: 0, ht: 0 }); S.inv.push('golfclub');
   await walk(22.5, 7.2); await press(t => t.door); await sleep(100); ok('루멘바이오 문 열기(' + IN.dmap[6 * IN.w + 22].n + ')', IN.dmap[6 * IN.w + 22].st === 'open');
-  await walk(22.5, 4.9); for (let k = 0; k < 40 && zoms.length; k++) { atkCd = 0; if (target && target.z) act(); await sleep(60); } ok('도윤 선배 쓰러뜨리기', !!S.fl.doyun && zoms.length === 0);
+  await walk(22.5, 4.9); for (let k = 0; k < 40 && zoms.length; k++) { atkCd = 0; if (aim && aim.z) atkPress(); await sleep(60); } ok('도윤 선배 쓰러뜨리기 [eq' + S.eq + ' off' + S.eqOff + ' z' + zoms.length + ' hp' + (zoms[0] && zoms[0].hp) + ' d' + (zoms[0] && Math.hypot(zoms[0].x - pl.x, zoms[0].y - pl.y).toFixed(1)) + ' aim' + !!aim + ' inv' + S.inv.filter(v => WEAP[v]).join('+') + ']', !!S.fl.doyun && zoms.length === 0);
   await sleep(200); const bd = IN.drops[IN.drops.length - 1]; if (bd) await walk(bd.x + 0.5, bd.y + 1.4); await press(t => t.o && t.o.cont === 'drop'); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80); ok('선배의 휴대폰', !!S.notes.doyun);
   await walk(21.9, 2.2); await press(t => t.o && /연구원 책상/.test(t.label)); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80);
   if (!S.notes.lab) { await walk(21.3, 2.3); pl.dir = 6; await sleep(60); await press(t => t.o && /연구원 책상/.test(t.label) && t.o.x === 21); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80); }
@@ -2354,7 +2640,7 @@ async function runBot(calm) {
   await walk(17.5, 13.2); await press(t => t.o && t.o.k === 'exit'); await waitFor(() => S.scene === 'world' && !fading, 5); const endOn = $('intro').style.display; for (let k = 0; k < 8 && $('intro').style.display !== 'none'; k++) { $('intro').click(); await sleep(60); } ok('현관으로 나가기, 1막 끝(끝 화면 ' + endOn + ')', S.scene === 'world' && !!S.fl.act1 && started && $('intro').style.display === 'none');
   await sleep(300); const canEnter = !!(target && target.enter); if (canEnter) { act(); await waitFor(() => S.scene === 'in' && !fading, 5); } ok('밖에서 다시 들어가기(버튼 ' + canEnter + ')', S.scene === 'in' && S.floor === 1);
   showSms(EVENTS[0].sms); await sleep(50); $('smsm').click(); ok('재난문자 무음', S.mute === true && $('sms').style.display === 'none');
-  S.hp = 0; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300); ok('죽고 다른 학생으로 [d' + S.deaths + ' f' + S.floor + ' inv' + S.inv.join('+') + ' drops' + S.drops.map(d => d.f).join(',') + ' hp' + S.hp + ' sc' + S.scene + ']', S.deaths === 1 && S.floor === 9 && S.inv.length === 2 && S.drops.some(d => d.f === 1) && S.hp === 100);
+  S.hp = 0; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300); const ccUp = $('cc').style.display === 'block'; if (ccUp) $('ccgo').click(); await sleep(200); ok('쓰러진 뒤 다음 학생 정하는 화면', ccUp && started); ok('죽고 다른 학생으로 [d' + S.deaths + ' f' + S.floor + ' inv' + S.inv.join('+') + ' drops' + S.drops.map(d => d.f).join(',') + ' hp' + S.hp + ' sc' + S.scene + ']', S.deaths === 1 && S.floor === 9 && S.inv.length === 2 && S.drops.some(d => d.f === 1) && S.hp === 100);
   ok('끝 ' + Math.floor(gameMin / 60) + ':' + String(Math.floor(gameMin % 60)).padStart(2, '0') + ' ' + gameDay + '일', true);
 }
 
@@ -2397,7 +2683,7 @@ function nextStory() {
 }
 $('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
 function newGame() {
-  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
+  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.rdS = 0; S.rdN = 0; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
   gameMin = 520; gameDay = 0; applyLook(); buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; pl.dir = 1;
   $('start').style.display = 'none'; storyI = 0; showStory();
 }
@@ -2415,8 +2701,8 @@ function frame(t) {
     let ix = jx, iy = jy;
     if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
     if (keys.KeyW || keys.ArrowUp) iy -= 1; if (keys.KeyS || keys.ArrowDown) iy += 1;
-    const m = Math.hypot(ix, iy); pl.moving = m > 0.15 && !busy;
-    if (busy > 0) { busy -= dt; if (busy <= 0) { busy = 0; const f = busyFn; busyFn = null; if (f) f(); } }
+    const m = Math.hypot(ix, iy); if (busy > 0 && busyKey && m > 0.6) cancelBusy(); pl.moving = m > 0.15 && !busy; if (pl.at > 0) pl.at -= dt;
+    if (busy > 0) { busy -= dt; if (busyKey) { dragT -= dt; if (dragT <= 0) { dragT = 0.7; sfx('drag'); } } if (busy <= 0) { busy = 0; busyKey = ''; const f = busyFn; busyFn = null; if (f) f(); } }
     else if (pl.moving) {
       const sprint = pl.run || keys.ShiftLeft, load = invWeight() / carry(), slow = (load > 0.8 ? 1 - (load - 0.8) * (has('hike') ? 0.8 : 1.6) : 1) * (S.hunger < 15 || S.thirst < 15 ? 0.8 : 1) * (S.fatigue < 15 ? 0.75 : 1);   // 짐이 한도의 80%를 넘으면 느려진다
       const k = Math.min(1, m), sp = (hold ? 3.8 * (HEAVY[hold.k] ? 0.32 : 0.5) : sprint && S.fatigue >= 15 ? (has('track') ? 7.7 : 7) : 3.8) * k * slow, nx = ix / m, ny = iy / m;
@@ -2425,7 +2711,8 @@ function frame(t) {
       const bx = pl.x, by = pl.y;
       if (S.scene === 'in') moveIn(wx * sp * dt, wy * sp * dt); else movePlayer(wx * sp * dt, wy * sp * dt);
       pl.step += Math.hypot(pl.x - bx, pl.y - by) / (sprint ? 3.3 : 2.3) * Math.PI * 2;
-      pl.dir = ((Math.round(Math.atan2(wy, wx) / (Math.PI / 4)) % 8) + 8) % 8;
+      if (!(pl.at > 0)) pl.dir = dir8(wx, wy);
+      { const sn = Math.floor(pl.step / Math.PI); if (sn !== stepN) { stepN = sn; sfx('step', hold ? 1.5 : sprint && S.fatigue >= 15 ? 1.5 : has('soft') ? 0.6 : 1); } }
       { stepT -= dt; if (stepT <= 0) { stepT = 0.4; const sprinting = sprint && S.fatigue >= 15; noise(pl.x, pl.y, hold ? 5 : sprinting ? 7 : 2.2 * (has('soft') ? 0.6 : 1) * (has('loud') ? 1.5 : 1), !!hold || sprinting); } }
     }
    } else { pl.moving = false; $('act').className = 'rb off'; $('actl').style.display = 'none'; }
@@ -2490,5 +2777,6 @@ function boot(saved) {
   }).catch(err => { $('go').textContent = '지도를 불러오지 못했습니다'; console.error(err); });
 }
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+if (/[?&]dbg=1/.test(location.search)) window.__ev = s => eval(s);          // 점검용: 주소에 dbg=1을 붙였을 때만
 window.__g = { pl, M, movePlayer, sheet: zb => { buildSprites(zb); return { SPR, TSPR }; } };
 })();

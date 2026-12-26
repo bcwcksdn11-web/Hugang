@@ -16,14 +16,12 @@ const PX = e => ROT ? e.clientY : e.clientX, PY = e => ROT ? window.innerWidth -
 
 let VW0 = 0, VH0 = 0;
 function resize() {
-  if ($('nickpad') && !$('nickpad').hidden) return;          // 이름을 적는 동안은 자판 때문에 화면 크기가 바뀌어도 그대로 둔다
   VW0 = window.innerWidth; VH0 = window.innerHeight;
   UD = Math.min(3, window.devicePixelRatio || 1);
   ROT = window.innerHeight > window.innerWidth && (window.matchMedia('(pointer:coarse)').matches || /[?&]rot=1/.test(location.search)); const st = $('stage'); st.className = ROT ? 'rot' : '';   // 세로로 든 폰은 화면을 돌려 가로로
   W = st.offsetWidth; H = st.offsetHeight; SL = 0;
   cv.width = Math.ceil(W * D); cv.height = Math.ceil(H * D); g.imageSmoothingEnabled = false;
   uc.width = Math.round(W * UD); uc.height = Math.round(H * UD);
-  $('nick').readOnly = ROT;          // 돌려 놓은 화면에서는 자판이 옆으로 뜨므로 이름은 세로 입력판에서 받는다
 }
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200)); resize();
 // 폰을 돌린 직후에는 화면 크기가 늦게 바뀌는 브라우저가 있어, 달라졌는지 계속 확인한다
@@ -2075,11 +2073,92 @@ function openCreator() {
   $('start').style.display = 'none'; $('cc').style.display = 'block'; ccFill(); clearInterval(ccT); ccT = setInterval(ccDraw, 110); ccDraw();
 }
 $('nick').addEventListener('input', () => { $('ccname').textContent = $('nick').value.trim() || '학생'; });
-function nickOpen() { const p = $('nickpad'), i = $('nickin'); p.hidden = false; i.value = $('nick').value; i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {} }
-function nickClose() { const p = $('nickpad'), i = $('nickin'); if (p.hidden) return; $('nick').value = i.value.trim().slice(0, 8); i.blur(); p.hidden = true; $('ccname').textContent = $('nick').value || '학생'; unscroll(); setTimeout(() => { unscroll(); resize(); }, 350); resize(); }
-$('nick').addEventListener('click', () => { if (ROT) nickOpen(); });
+/* ---------- 게임 안 자판 ----------
+   폰 자판은 웹에서 돌릴 수 없어서, 가로 화면에 맞는 자판을 직접 그린다. 두벌식 한글 조합까지 여기서 한다. */
+const TOUCH = window.matchMedia('(pointer:coarse)').matches || /[?&](rot|kb)=1/.test(location.search);
+const H_CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', H_JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const H_JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const H_VV = { 'ㅗㅏ': 'ㅘ', 'ㅗㅐ': 'ㅙ', 'ㅗㅣ': 'ㅚ', 'ㅜㅓ': 'ㅝ', 'ㅜㅔ': 'ㅞ', 'ㅜㅣ': 'ㅟ', 'ㅡㅣ': 'ㅢ' };
+const H_CC = { 'ㄱㅅ': 'ㄳ', 'ㄴㅈ': 'ㄵ', 'ㄴㅎ': 'ㄶ', 'ㄹㄱ': 'ㄺ', 'ㄹㅁ': 'ㄻ', 'ㄹㅂ': 'ㄼ', 'ㄹㅅ': 'ㄽ', 'ㄹㅌ': 'ㄾ', 'ㄹㅍ': 'ㄿ', 'ㄹㅎ': 'ㅀ', 'ㅂㅅ': 'ㅄ' };
+function hangul(toks) {                              // 누른 낱자 순서 → 글자
+  let out = '', c = '', v = '', j = '', j2 = '';       // 초성, 중성, 종성(겹받침이면 j 뒤에 j2)
+  const flush = () => {
+    if (c && v) out += String.fromCharCode(0xAC00 + (H_CHO.indexOf(c) * 21 + H_JUNG.indexOf(v)) * 28 + H_JONG.indexOf(j2 ? H_CC[j + j2] : j));
+    else out += c + v;
+    c = v = j = j2 = '';
+  };
+  for (const t of toks) {
+    if (H_JUNG.indexOf(t) >= 0) {                    // 모음
+      if (c && v && j) { const mv = j2 || j; if (j2) j2 = ''; else j = ''; flush(); c = mv; v = t; }
+      else if (v && !j && H_VV[v + t]) v = H_VV[v + t];
+      else if (c && !v) v = t;
+      else { flush(); v = t; }
+    } else if (H_CHO.indexOf(t) >= 0) {              // 자음
+      if (c && v && !j && H_JONG.indexOf(t) > 0) j = t;
+      else if (c && v && j && !j2 && H_CC[j + t]) j2 = t;
+      else { flush(); c = t; }
+    } else { flush(); out += t; }
+  }
+  flush(); return out;
+}
+const KB = { toks: [], mode: 'ko', sh: false, el: null, max: 8, done: null };
+const KB_L = {
+  ko: ['ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ', 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', 'ㅋㅌㅊㅍㅠㅜㅡ'], koS: ['ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ', 'ㅁㄴㅇㄹㅎㅗㅓㅏㅣ', 'ㅋㅌㅊㅍㅠㅜㅡ'],
+  en: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], enS: ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'],
+  num: ['1234567890', '-_.,!?~^*', '@#&+=/:'],
+};
+function kbDraw() {
+  const el = KB.el, L = KB_L[KB.mode + (KB.sh && KB.mode !== 'num' ? 'S' : '')] || KB_L[KB.mode];
+  const key = (ch, cls, lab) => '<button type="button" class="k ' + (cls || '') + '" data-k="' + ch + '">' + (lab || ch) + '</button>';
+  const row = s => [...s].map(ch => key(ch)).join('');
+  el.querySelector('.keys').innerHTML =
+    '<div class="r">' + row(L[0]) + '</div>' +
+    '<div class="r"><i class="sp"></i>' + row(L[1]) + '<i class="sp"></i></div>' +
+    '<div class="r">' + key('SH', 'fn w15 sh' + (KB.sh ? ' on' : ''), KB.mode === 'num' ? '' : '⇧') + row(L[2]) + key('BS', 'fn w15', '⌫') + '</div>' +
+    '<div class="r">' + key('LANG', 'fn w15', KB.mode === 'ko' ? 'ABC' : '한글') + key('NUM', 'fn w15', KB.mode === 'num' ? 'ABC' : '123') + key(' ', 'w5', '띄어쓰기') + key('OK', 'fn w2 ok', '확인') + '</div>';
+  kbShow();
+}
+function kbShow() {
+  const s = hangul(KB.toks), v = $('kbv');
+  v.className = s ? '' : 'empty'; v.innerHTML = '<span></span><b></b>'; v.firstChild.textContent = s || '8자까지';
+  $('kbn').textContent = [...s].length + ' / ' + KB.max;
+}
+function kbPress(k) {
+  if (k === 'OK') return kbClose();
+  if (k === 'BS') KB.toks.pop();
+  else if (k === 'SH') { if (KB.mode !== 'num') { KB.sh = !KB.sh; return kbDraw(); } return; }
+  else if (k === 'LANG') { KB.mode = KB.mode === 'ko' ? 'en' : 'ko'; KB.sh = false; return kbDraw(); }
+  else if (k === 'NUM') { KB.mode = KB.mode === 'num' ? 'en' : 'num'; KB.sh = false; return kbDraw(); }
+  else {
+    if (k === ' ' && !KB.toks.length) return;
+    KB.toks.push(k); if ([...hangul(KB.toks)].length > KB.max) KB.toks.pop();
+    if (KB.sh) { KB.sh = false; return kbDraw(); }
+  }
+  kbShow();
+}
+function kbOpen(val, done) {
+  if (!KB.el) {
+    const el = KB.el = document.createElement('div'); el.id = 'kb';
+    el.innerHTML = '<div class="top"><div class="lab"><span>닉네임</span><i id="kbn"></i></div><div id="kbv"></div></div><div class="keys"></div>';
+    $('cc').appendChild(el);
+    let rep = 0; const stop = () => { clearTimeout(rep); clearInterval(rep); rep = 0; el.querySelectorAll('.dn').forEach(b => b.classList.remove('dn')); };
+    el.addEventListener('pointerdown', e => {
+      const b = e.target.closest ? e.target.closest('.k') : null; e.preventDefault(); if (!b) return;
+      stop(); const k = b.dataset.k;
+      if (k === 'OK') { b.classList.add('dn'); return; }          // 확인은 손을 뗄 때 닫는다. 누르자마자 닫으면 뒤에 있는 시작 버튼까지 눌린다
+      kbPress(k);
+      const nb = el.querySelector('.k[data-k="' + (k === '"' ? '\\"' : k) + '"]'); if (nb) nb.classList.add('dn');
+      if (k === 'BS') rep = setTimeout(() => { rep = setInterval(() => kbPress('BS'), 90); }, 420);   // 지우기는 누르고 있으면 계속 지운다
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, stop);
+    el.addEventListener('click', e => { const b = e.target.closest ? e.target.closest('.k') : null; e.preventDefault(); e.stopPropagation(); if (b && b.dataset.k === 'OK') kbClose(); });
+  }
+  KB.toks = [...(val || '')]; KB.mode = 'ko'; KB.sh = false; KB.done = done; KB.el.classList.add('on'); kbDraw();
+}
+function kbClose() { if (!KB.el || !KB.el.classList.contains('on')) return; KB.el.classList.remove('on'); const s = hangul(KB.toks).trim(); if (KB.done) KB.done(s); }
+if (TOUCH) { $('nick').readOnly = true; $('nick').setAttribute('inputmode', 'none'); }
+$('nick').addEventListener('click', () => { if (TOUCH) { $('nick').blur(); kbOpen($('nick').value, s => { $('nick').value = s; $('ccname').textContent = s || '학생'; }); } });
 $('nick').addEventListener('blur', () => setTimeout(unscroll, 100));
-$('nickpad').addEventListener('submit', e => { e.preventDefault(); nickClose(); });
 $('reroll').addEventListener('click', () => { if (S.ch.rr > 0) { S.ch.rr--; S.ch.tr = rollTraits(); ccFill(); } });
 $('ccgo').addEventListener('click', () => { S.ch.name = $('nick').value.trim() || '학생'; clearInterval(ccT); $('cc').style.display = 'none'; newGame(); });
 function nextStudent() {                                // 죽으면 같은 층의 다른 학생이 된다: 이름만 남고 나머지는 새로 정해진다

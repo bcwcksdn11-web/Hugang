@@ -1,0 +1,6 @@
+{
+  "cleanUrls": true,
+  "headers": [
+    { "source": "/(game.js|map.json|index.html)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
+}

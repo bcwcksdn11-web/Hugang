@@ -1,0 +1,2401 @@
+/* 휴강 — 사전 빌드 0.1
+   실제 축척 지도 위를 걷는 쿼터뷰 화면. 좌표 단위는 미터, 격자는 동네 도로 방향에 맞춰 돌려 둔 것. */
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('view'), g = cv.getContext('2d');
+const HK = 1.2247;            // 높이 1m가 화면에서 차지하는 비율(가로 축 대비)
+const CELL = 64;
+const D = 0.5;                 // 그림 한 점 = 화면 2px. 전체를 낮은 해상도로 그려 픽셀 그대로 키운다
+const LW = 1 / D;
+const ZS = [3, 4, 5, 6, 8, 10, 11, 12, 14, 16];   // 1m당 그림 점 수
+let zi = 7, W = 0, H = 0, SL = 0, UD = 1, Z = ZS[zi] / D, zoomTo = Z;
+const uc = $('ui'), u = uc.getContext('2d');
+let ROT = false;
+const PX = e => ROT ? e.clientY : e.clientX, PY = e => ROT ? window.innerWidth - e.clientX : e.clientY;   // 화면 좌표 → 판 좌표
+
+function resize() {
+  UD = Math.min(3, window.devicePixelRatio || 1);
+  ROT = window.innerHeight > window.innerWidth && (window.matchMedia('(pointer:coarse)').matches || /[?&]rot=1/.test(location.search)); const st = $('stage'); st.className = ROT ? 'rot' : '';   // 세로로 든 폰은 화면을 돌려 가로로
+  W = st.offsetWidth; H = st.offsetHeight; SL = 0;
+  cv.width = Math.ceil(W * D); cv.height = Math.ceil(H * D); g.imageSmoothingEnabled = false;
+  uc.width = Math.round(W * UD); uc.height = Math.round(H * UD);
+}
+window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200)); resize();
+
+/* ---------- 작은 도구 ---------- */
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+function hash2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16), r = clamp(Math.round((n >> 16) * f), 0, 255), gg = clamp(Math.round((n >> 8 & 255) * f), 0, 255), b = clamp(Math.round((n & 255) * f), 0, 255);
+  return '#' + ((1 << 24) | (r << 16) | (gg << 8) | b).toString(16).slice(1);
+}
+function inPoly(x, y, P) {
+  let c = false;
+  for (let i = 0, n = P.length, j = n - 2; i < n; j = i, i += 2) {
+    const yi = P[i + 1], yj = P[j + 1];
+    if ((yi > y) !== (yj > y) && x < (P[j] - P[i]) * (y - yi) / (yj - yi) + P[i]) c = !c;
+  }
+  return c;
+}
+function distSeg(px, py, ax, ay, bx, by, out) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0;
+  const cx = ax + dx * t, cy = ay + dy * t;
+  if (out) { out[0] = cx; out[1] = cy; }
+  return Math.hypot(px - cx, py - cy);
+}
+function distLine(px, py, P) {
+  let m = 1e9;
+  for (let i = 0; i + 3 < P.length; i += 2) { const d = distSeg(px, py, P[i], P[i + 1], P[i + 2], P[i + 3]); if (d < m) m = d; }
+  return m;
+}
+
+/* ---------- 지도 자료 ---------- */
+const M = { areas: [], lines: [], roads: [], blds: [], pois: [], ext: null, credit: '' };
+const IX = { a: new Map(), l: new Map(), r: new Map(), b: new Map() };
+function bbox(P, pad) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let i = 0; i < P.length; i += 2) { const x = P[i], y = P[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+}
+function put(map, id, bb) {
+  for (let cy = Math.floor(bb[1] / CELL); cy <= Math.floor(bb[3] / CELL); cy++)
+    for (let cx = Math.floor(bb[0] / CELL); cx <= Math.floor(bb[2] / CELL); cx++) {
+      const k = cx * 4096 + cy; let a = map.get(k); if (!a) map.set(k, a = []); a.push(id);
+    }
+}
+let stampN = 1;
+function query(map, list, x0, y0, x1, y1, out) {
+  out.length = 0; const s = ++stampN;
+  for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++)
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
+      const a = map.get(cx * 4096 + cy); if (!a) continue;
+      for (const id of a) { const o = list[id]; if (o.st !== s) { o.st = s; out.push(o); } }
+    }
+  return out;
+}
+
+const WALLS = {
+  villa: ['#b9968b', '#c4a892', '#a8918a', '#cdbfae', '#a3a19b', '#bfae9b', '#b48a7a'],
+  apt: ['#e2ddd1', '#d8d5cb', '#e5dbca', '#d5d9d6'],
+  comm: ['#c9c5bc', '#b8b3a9', '#d1c7b6', '#aab0b5', '#c2b6a6'],
+  ind: ['#c8ccd0', '#bfc5c9', '#d2d0c8', '#b9c2c8'],
+  univ: ['#d9d2c4', '#c7a08f', '#d4cdbf', '#cfc6b4'],
+  school: ['#e2d6bd', '#dccfb6'], shed: ['#b9b9b4'], church: ['#cdbba6'], station: ['#c5cbd0']
+};
+const ROOFS = {
+  villa: ['#6f9a78', '#6f9a78', '#7aa381', '#a9a8a2', '#9b8f86', '#789c84'],
+  apt: ['#b9b7b0', '#aeb0ad'], comm: ['#9b9c9a', '#a5a39c', '#8f9498', '#789c84'],
+  ind: ['#5f86ad', '#6d93b6', '#a9b0b6', '#7d99b3', '#8a9aa6', '#5f86ad'],
+  univ: ['#a8a59c', '#9ea39f'], school: ['#93a596'], shed: ['#8d9aa5'], church: ['#8a5244'], station: ['#8f9aa3']
+};
+const SIGNS = ['#b5482f', '#2f6f8f', '#c9952c', '#3f7d5a', '#7a4f86', '#d9d4c8', '#404850', '#a85c7a'];
+const FLOOR = { ind: 4.5, shed: 3, station: 5 };
+
+function prepBuilding(b, i) {
+  const P = b.p, n = P.length / 2;
+  b.id = i; b.bb = bbox(P, 0);
+  let cx = 0, cy = 0, A = 0, u0 = 1e9, u1 = -1e9, d1 = -1e9;
+  for (let k = 0; k < n; k++) {
+    const x = P[2 * k], y = P[2 * k + 1], x2 = P[2 * ((k + 1) % n)], y2 = P[2 * ((k + 1) % n) + 1];
+    cx += x; cy += y; A += x * y2 - x2 * y;
+    if (x - y < u0) u0 = x - y; if (x - y > u1) u1 = x - y; if (x + y > d1) d1 = x + y;
+  }
+  b.cx = cx / n; b.cy = cy / n; b.area = Math.abs(A) / 2; b.u0 = u0; b.u1 = u1; b.d1 = d1; b.dep = b.cx + b.cy;
+  b.h = b.l * (FLOOR[b.k] || 3);
+  const r = hash2(Math.round(b.cx), Math.round(b.cy)), r2 = hash2(Math.round(b.cy) + 7, Math.round(b.cx));
+  const wl = WALLS[b.k] || WALLS.comm, rf = ROOFS[b.k] || ROOFS.comm;
+  b.wall = b.k === 'apt' ? wl[Math.floor(hash2(Math.floor(b.cx / 160), Math.floor(b.cy / 160)) * wl.length)] : wl[Math.floor(r * wl.length)];
+  b.roof = rf[Math.floor(r2 * rf.length)];
+  b.sign = SIGNS[Math.floor(r2 * SIGNS.length)];
+  b.rnd = r; b.fa = 1;
+  b.walls = [];
+  for (let k = 0; k < n; k++) {
+    const j = (k + 1) % n, dx = P[2 * j] - P[2 * k], dy = P[2 * j + 1] - P[2 * k + 1], len = Math.hypot(dx, dy);
+    if (len < 0.4 || dy - dx <= 0) continue;         // 카메라 쪽을 보는 벽만
+    const nx = dy / len, ny = -dx / len;
+    b.walls.push({ i: k, j, len, col: shade(b.wall, 0.86 + 0.09 * (ny - nx)), dep: (P[2 * k] + P[2 * j] + P[2 * k + 1] + P[2 * j + 1]) / 2 });
+  }
+  b.walls.sort((p, q) => p.dep - q.dep);
+  b.box = (b.k === 'apt' || b.k === 'comm' || b.k === 'univ') && b.area > 160 && inPoly(b.cx, b.cy, P);
+  b.tank = b.k === 'villa' && r2 > 0.62 && inPoly(b.cx, b.cy, P);
+}
+
+async function loadMap() {
+  const recs = window.__MAP ? JSON.parse(await window.__MAP) : await (await fetch('map.json')).json();
+  for (const r of recs) {
+    if (r.t === 'm') { M.ext = r.ext; M.credit = r.credit; M.th = r.th; }
+    else if (r.t === 'a') { r.bb = bbox(r.p, 0); put(IX.a, M.areas.length, r.bb); M.areas.push(r); }
+    else if (r.t === 'l') { r.bb = bbox(r.p, r.w); put(IX.l, M.lines.length, r.bb); M.lines.push(r); }
+    else if (r.t === 'r') { r.bb = bbox(r.p, r.w / 2 + 3); put(IX.r, M.roads.length, r.bb); M.roads.push(r); }
+    else if (r.t === 'b') { prepBuilding(r, M.blds.length); put(IX.b, M.blds.length, r.bb); M.blds.push(r); }
+    else if (r.t === 'p') M.pois.push(r);
+  }
+  const ORD = { farm: 0, res: 1, ind: 1, com: 1, dirt: 2, campus: 3, grass: 4, forest: 5, parking: 6, plaza: 6, pitch: 7, play: 7, plat: 8, water: 9 };
+  M.areas.forEach(a => a.ord = ORD[a.k] || 0);
+}
+
+/* ---------- 나무 ---------- */
+const treeCache = new Map(), tmpR = [], tmpA = [], tmpB = [];
+function nearRoad(x, y, pad, minC) {
+  query(IX.r, M.roads, x - 20, y - 20, x + 20, y + 20, tmpR);
+  for (const r of tmpR) if (r.c >= minC && distLine(x, y, r.p) < r.w / 2 + pad) return r;
+  return null;
+}
+function insideBuilding(x, y) {
+  query(IX.b, M.blds, x - 1, y - 1, x + 1, y + 1, tmpB);
+  for (const b of tmpB) if (x >= b.bb[0] && x <= b.bb[2] && y >= b.bb[1] && y <= b.bb[3] && inPoly(x, y, b.p)) return b;
+  return null;
+}
+function treesOf(cx, cy) {
+  const key = cx * 4096 + cy; let T = treeCache.get(key); if (T) return T;
+  T = []; treeCache.set(key, T);
+  const x0 = cx * CELL, y0 = cy * CELL;
+  query(IX.a, M.areas, x0, y0, x0 + CELL, y0 + CELL, tmpA);
+  const green = tmpA.filter(a => a.k === 'forest' || a.k === 'grass');
+  if (green.length) for (let gy = 0; gy < CELL; gy += 5.5) for (let gx = 0; gx < CELL; gx += 5.5) {
+    const ix = Math.round((x0 + gx) * 2), iy = Math.round((y0 + gy) * 2);
+    const x = x0 + gx + hash2(ix, iy) * 4.6, y = y0 + gy + hash2(iy, ix) * 4.6, p = hash2(ix + 91, iy - 17);
+    let dens = 0;
+    for (const a of green) if (x >= a.bb[0] && x <= a.bb[2] && y >= a.bb[1] && y <= a.bb[3] && inPoly(x, y, a.p)) dens = Math.max(dens, a.k === 'forest' ? 0.62 : 0.2);
+    if (p > dens || nearRoad(x, y, 1.6, 0) || insideBuilding(x, y)) continue;
+    T.push({ x, y, r: 1.7 + hash2(ix, iy + 5) * 1.5, h: 5 + hash2(ix + 3, iy) * 3.5, v: hash2(ix - 9, iy + 9) });
+  }
+  /* 가로수: 넓은 길 양쪽 */
+  query(IX.r, M.roads, x0, y0, x0 + CELL, y0 + CELL, tmpR);
+  for (const r of tmpR.slice()) {
+    if (r.c < 3 || r.u || r.b) continue;
+    const P = r.p; let acc = 4;
+    for (let i = 0; i + 3 < P.length; i += 2) {
+      const dx = P[i + 2] - P[i], dy = P[i + 3] - P[i + 1], len = Math.hypot(dx, dy); if (!len) continue;
+      for (; acc < len; acc += 9) for (const s of [-1, 1]) {
+        const x = P[i] + dx * acc / len - dy / len * s * (r.w / 2 + 1.7), y = P[i + 1] + dy * acc / len + dx / len * s * (r.w / 2 + 1.7);
+        if (x < x0 || x >= x0 + CELL || y < y0 || y >= y0 + CELL) continue;
+        if (nearRoad(x, y, 0.8, 1) || insideBuilding(x, y)) continue;
+        T.push({ x, y, r: 1.6, h: 5.5, v: hash2(Math.round(x), Math.round(y)), st: 1 });
+      }
+      acc -= len;
+    }
+  }
+  return T;
+}
+
+/* ---------- 플레이어 ---------- */
+const pl = { x: 0, y: 0, dir: 1, step: 0, moving: false, run: false };
+let TIP = null;
+function findSpawn() {
+  const tip = TIP || M.blds[0];
+  let best = null, bd = 1e9;
+  for (const r of M.roads) { if (r.c < 1) continue; for (let i = 0; i < r.p.length; i += 2) { const d = Math.hypot(r.p[i] - tip.cx, r.p[i + 1] - tip.cy); if (d < bd && !insideBuilding(r.p[i], r.p[i + 1])) { bd = d; best = [r.p[i], r.p[i + 1]]; } } }
+  pl.x = best[0]; pl.y = best[1];
+  if (TIP) {                                              // 길이 아니라 건물 현관 앞에 세운다: 그 길에서 가장 가까운 외벽 바로 바깥
+    const P = TIP.p; let q = null, qd = 1e9;
+    for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length, ax = P[i], ay = P[i + 1], bx = P[j], by = P[j + 1], l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1, t = clamp(((best[0] - ax) * (bx - ax) + (best[1] - ay) * (by - ay)) / l2, 0, 1), cx = ax + (bx - ax) * t, cy = ay + (by - ay) * t, d = Math.hypot(best[0] - cx, best[1] - cy); if (d < qd) { qd = d; q = [cx, cy]; } }
+    if (q && qd > 2.2) { const nx = (best[0] - q[0]) / qd, ny = (best[1] - q[1]) / qd, sx = q[0] + nx * 2.2, sy = q[1] + ny * 2.2; if (!insideBuilding(sx, sy)) { pl.x = sx; pl.y = sy; } }
+  }
+}
+function inWater(x, y) {
+  query(IX.l, M.lines, x - 1, y - 1, x + 1, y + 1, tmpA);
+  for (const l of tmpA) if (l.k === 'water' && distLine(x, y, l.p) < l.w / 2) return true;
+  query(IX.a, M.areas, x - 1, y - 1, x + 1, y + 1, tmpA);
+  for (const a of tmpA) if (a.k === 'water' && inPoly(x, y, a.p)) return true;
+  return false;
+}
+const cp = [0, 0];
+function blocked(x, y) { return !inPoly(x, y, M.ext) || (inWater(x, y) && !nearRoad(x, y, 0.6, 0)); }
+function movePlayer(dx, dy) {
+  const R = 0.38;
+  let nx = pl.x + dx, ny = pl.y + dy;
+  if (blocked(nx, ny)) { if (!blocked(nx, pl.y)) ny = pl.y; else if (!blocked(pl.x, ny)) nx = pl.x; else return; }
+  query(IX.b, M.blds, nx - 2, ny - 2, nx + 2, ny + 2, tmpB);
+  for (let pass = 0; pass < 2; pass++) for (const b of tmpB) {
+    const P = b.p, n = P.length;
+    if (nx < b.bb[0] - R || nx > b.bb[2] + R || ny < b.bb[1] - R || ny > b.bb[3] + R) continue;
+    for (let i = 0; i < n; i += 2) {
+      const j = (i + 2) % n, d = distSeg(nx, ny, P[i], P[i + 1], P[j], P[j + 1], cp);
+      if (d < R && d > 1e-6) { nx = cp[0] + (nx - cp[0]) / d * R; ny = cp[1] + (ny - cp[1]) / d * R; }
+    }
+    if (inPoly(nx, ny, P)) { nx = pl.x; ny = pl.y; }
+  }
+  pl.x = nx; pl.y = ny;
+}
+
+/* ---------- 입력 ---------- */
+const keys = {}; let joy = null, jx = 0, jy = 0, flat = false, started = false, mapOpen = false;
+const touches = new Map(); let pinch = 0;
+window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); if (e.code === 'KeyM' && started) toggleMap(); });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault(); touches.set(e.pointerId, [PX(e), PY(e)]);
+  if (touches.size === 2) { joy = null; jx = jy = 0; const t = [...touches.values()]; pinch = Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]); }
+  else if (!joy) { joy = { id: e.pointerId, x: PX(e), y: PY(e) }; jx = jy = 0; }
+});
+window.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, [PX(e), PY(e)]);
+  if (touches.size === 2 && pinch) { const t = [...touches.values()], d = Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]); if (d > pinch * 1.18) { zoom(1); pinch = d; } else if (d < pinch / 1.18) { zoom(-1); pinch = d; } return; }
+  if (!joy || e.pointerId !== joy.id) return;
+  let dx = PX(e) - joy.x, dy = PY(e) - joy.y; const m = Math.hypot(dx, dy), mx = 46;
+  if (m > mx) { joy.x += dx - dx / m * mx; joy.y += dy - dy / m * mx; dx = dx / m * mx; dy = dy / m * mx; }
+  jx = dx / mx; jy = dy / mx;
+});
+const up = e => { touches.delete(e.pointerId); pinch = 0; if (joy && e.pointerId === joy.id) { joy = null; jx = jy = 0; } };
+window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+function zoom(s) { zi = clamp(zi + s, 0, ZS.length - 1); zoomTo = ZS[zi] / D; }
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+$('run').addEventListener('click', () => { pl.run = !pl.run; $('run').className = pl.run ? 'rb on' : 'rb'; });
+$('look').addEventListener('click', () => { flat = !flat; $('look').className = flat ? 'rb on' : 'rb'; });
+$('mapb').addEventListener('click', () => toggleMap());
+$('mapx').addEventListener('click', () => toggleMap());
+
+/* ---------- 화면 좌표 ---------- */
+let camX = 0, camY = 0, OX = 0, OY = 0;
+const SX = (x, y) => (x - y) * Z + OX, SY = (x, y) => (x + y) * Z * 0.5 + OY;
+function ground() { g.setTransform(Z * D, 0.5 * Z * D, -Z * D, 0.5 * Z * D, OX * D, OY * D); }
+function screen() { g.setTransform(D, 0, 0, D, 0, 0); }
+function path(P, close) { g.moveTo(P[0], P[1]); for (let i = 2; i < P.length; i += 2) g.lineTo(P[i], P[i + 1]); if (close) g.closePath(); }
+
+const AREA = { farm: '#c9c7a4', res: '#cdc9be', ind: '#c3c2c0', com: '#cbc5ba', dirt: '#bfb49c', campus: '#cfcbbd', grass: '#a9b98a', forest: '#93a878', parking: '#a7a8a8', plaza: '#c8c1b1', pitch: '#7fa98a', play: '#c9b98f', plat: '#b3b3ae', water: '#8fb0bf' };
+const ROADCOL = ['#c6bea6', '#96989b', '#84878c', '#7c7f85', '#777a80'];
+
+/* 창문 무늬: 1m = 8px, 한 칸은 가로 3.2m × 세로 한 층 */
+const pats = {};
+function mkPat(kind) {
+  const fh = (FLOOR[kind] || 3) * 8, c = document.createElement('canvas'); c.width = 26; c.height = fh; const x = c.getContext('2d');
+  x.fillStyle = 'rgba(0,0,0,.10)'; x.fillRect(0, 0, 26, 1);
+  if (kind === 'apt') { x.fillStyle = 'rgba(52,66,80,.62)'; x.fillRect(3, 7, 20, 11); x.fillStyle = 'rgba(255,255,255,.35)'; x.fillRect(3, 6, 20, 1); x.fillStyle = 'rgba(0,0,0,.14)'; x.fillRect(12, 7, 1, 11); }
+  else if (kind === 'villa') { x.fillStyle = 'rgba(48,58,70,.6)'; x.fillRect(6, 8, 9, 9); x.fillStyle = 'rgba(255,255,255,.28)'; x.fillRect(6, 17, 9, 1); x.fillStyle = 'rgba(0,0,0,.10)'; x.fillRect(20, 3, 1, fh - 3); }
+  else if (kind === 'ind') { x.fillStyle = 'rgba(0,0,0,.07)'; for (let y = 9; y < fh; y += 9) x.fillRect(0, y, 26, 1); x.fillRect(25, 0, 1, fh); }
+  else if (kind === 'shed' || kind === 'station') { x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(25, 0, 1, fh); }
+  else { x.fillStyle = 'rgba(46,60,76,.6)'; x.fillRect(2, 6, 22, 12); x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(2, 6, 22, 1); x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(9, 6, 1, 12); x.fillRect(17, 6, 1, 12); }
+  return g.createPattern(c, 'repeat');
+}
+
+let grain = null;
+function mkGrain() {                                    // 바닥 얼룩: 4px = 1m, 격자 좌표에 붙어서 같이 기울어진다
+  const c = document.createElement('canvas'); c.width = c.height = 96; const x = c.getContext('2d');
+  for (let i = 0; i < 520; i++) { const v = hash2(i, 77); x.fillStyle = v > 0.5 ? 'rgba(255,255,255,' + (0.05 + hash2(i, 5) * 0.09) + ')' : 'rgba(30,34,40,' + (0.04 + hash2(i, 9) * 0.08) + ')'; x.fillRect(Math.floor(hash2(i, 1) * 96), Math.floor(hash2(i, 2) * 96), 1 + Math.floor(hash2(i, 3) * 3), 1 + Math.floor(hash2(i, 4) * 2)); }
+  const p = g.createPattern(c, 'repeat'); if (p.setTransform) p.setTransform(new DOMMatrix().scale(0.25)); return p;
+}
+function drawPrism(P, hz, walls, alpha, b) {
+  g.globalAlpha = alpha;
+  const detail = b && Z >= 6 && alpha > 0.6;
+  for (const w of walls) {
+    const ax = SX(P[2 * w.i], P[2 * w.i + 1]), ay = SY(P[2 * w.i], P[2 * w.i + 1]), bx = SX(P[2 * w.j], P[2 * w.j + 1]), by = SY(P[2 * w.j], P[2 * w.j + 1]);
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(bx, by - hz); g.lineTo(ax, ay - hz); g.closePath();
+    g.fillStyle = w.col; g.fill();
+    if (detail) {
+      const hm = hz / (HK * Z);
+      g.setTransform((bx - ax) / w.len * D / 8, (by - ay) / w.len * D / 8, 0, -HK * Z * D / 8, ax * D, ay * D);
+      g.fillStyle = pats[b.k] || pats.comm; g.fillRect(0, 0, w.len * 8, hm * 8);
+      const L8 = w.len * 8, md = L8 / 2;
+      if (b.closed) {                                   // 못 들어가는 상가: 셔터를 내리고 자물쇠를 건다
+        g.fillStyle = '#8d9297'; g.fillRect(0, 1, L8, 23); g.fillStyle = 'rgba(0,0,0,.17)'; for (let yy = 3; yy < 24; yy += 3) g.fillRect(0, yy, L8, 1);
+        g.fillStyle = 'rgba(0,0,0,.28)'; for (let xx = 0; xx < L8; xx += 40) g.fillRect(xx, 1, 1, 23); g.fillStyle = '#d9b13b'; for (let xx = 18; xx < L8; xx += 40) g.fillRect(xx, 2, 4, 4);
+        g.fillStyle = '#6f7479'; g.fillRect(0, 24, L8, 5);
+      } else if ((b.k === 'comm' || b.shops) && hm > 3) { // 가게: 유리 전면, 문, 차양, 업종 색 간판 띠
+        const sh = b.shops ? bshops(b) : null;
+        g.fillStyle = 'rgba(38,48,60,.8)'; g.fillRect(0, 1, L8, 20); g.fillStyle = 'rgba(160,200,215,.33)'; g.fillRect(0, 11, L8, 9); g.fillStyle = 'rgba(232,232,226,.75)'; for (let xx = 0; xx < L8; xx += 16) g.fillRect(xx, 1, 1, 20);
+        for (let xx = 0, k = 0; xx < L8; xx += 48, k++) { const col = sh && sh.length ? SHOP[sh[k % sh.length].s][1] : b.sign; g.fillStyle = shade(col, 0.78); g.fillRect(xx + 1, 19, 46, 2); g.fillStyle = col; g.fillRect(xx + 1, 21, 46, 8); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(xx + 6, 24, 28, 3); g.fillStyle = 'rgba(20,24,30,.85)'; g.fillRect(xx + 20, 1, 9, 16); g.fillStyle = 'rgba(200,225,235,.5)'; g.fillRect(xx + 21, 2, 7, 14); g.fillStyle = '#d9d6cf'; g.fillRect(xx + 24, 8, 1, 3); }
+      } else if (b.k === 'villa') {
+        if (b.rnd > 0.45) { g.fillStyle = 'rgba(30,34,40,.55)'; g.fillRect(4, 0, L8 - 8, 19); }
+        g.fillStyle = '#4a3f38'; g.fillRect(md - 6, 0, 12, 18); g.fillStyle = 'rgba(200,225,235,.42)'; g.fillRect(md - 4, 8, 8, 8); g.fillStyle = shade(b.sign, 0.85); g.fillRect(md - 9, 18, 18, 3); g.fillStyle = 'rgba(120,120,112,.7)'; g.fillRect(7, 0, 1, hm * 8); g.fillRect(7, 20, 6, 1);
+      } else if (b.k === 'apt') {
+        g.fillStyle = shade(b.sign, 0.9); g.globalAlpha = alpha * 0.5; g.fillRect(0, hm * 8 - 10, L8, 10); g.globalAlpha = alpha;
+        g.fillStyle = 'rgba(38,48,60,.82)'; g.fillRect(md - 11, 0, 22, 19); g.fillStyle = 'rgba(200,225,235,.4)'; g.fillRect(md - 9, 1, 8, 16); g.fillRect(md + 1, 1, 8, 16); g.fillStyle = shade(b.sign, 0.8); g.fillRect(md - 15, 19, 30, 4);
+      } else if (b.k === 'ind' || b.k === 'shed') {
+        g.fillStyle = '#7f868c'; g.fillRect(md - 18, 0, 36, 30); g.fillStyle = 'rgba(0,0,0,.16)'; for (let yy = 3; yy < 30; yy += 4) g.fillRect(md - 18, yy, 36, 1); g.fillStyle = '#3d6fb0'; g.fillRect(0, Math.max(34, hm * 8 - 8), L8, 3); g.fillStyle = '#4a4f55'; g.fillRect(md + 24, 0, 9, 17);
+      }
+      screen();
+    }
+    if (bare) continue;
+    g.strokeStyle = 'rgba(20,24,30,.22)'; g.lineWidth = LW;
+    g.beginPath(); g.moveTo(ax, ay); g.lineTo(ax, ay - hz); g.moveTo(bx, by); g.lineTo(bx, by - hz); g.stroke();
+  }
+}
+function roofPath(P, hz) { g.beginPath(); g.moveTo(SX(P[0], P[1]), SY(P[0], P[1]) - hz); for (let i = 2; i < P.length; i += 2) g.lineTo(SX(P[i], P[i + 1]), SY(P[i], P[i + 1]) - hz); g.closePath(); }
+const BOXW = [{ i: 1, j: 2, len: 5, col: '' }, { i: 2, j: 3, len: 4, col: '' }];
+function drawBuilding(b) {
+  const P = b.p, hm = flat ? Math.min(b.h, 4) : b.h, hz = hm * HK * Z, a = clamp((b.fa - 0.22) / 0.78, 0, 1);
+  if (a < 0.97) {                                       // 사람을 가리는 건물은 허리 높이로 잘라 보여 준다
+    const hs = Math.min(hm, 1.1) * HK * Z;
+    g.globalAlpha = 1; roofPath(P, 0); g.fillStyle = '#b9b4a7'; g.fill();
+    drawPrism(P, hs, b.walls, 1, null);
+    roofPath(P, hs); g.strokeStyle = 'rgba(20,24,30,.55)'; g.lineWidth = LW; g.stroke();
+    if (a < 0.03) return;
+  }
+  drawPrism(P, hz, b.walls, a, b);
+  roofPath(P, hz); g.fillStyle = b.roof; g.fill();
+  if (Z >= 5) { g.save(); g.clip(); g.strokeStyle = 'rgba(255,255,255,.34)'; g.lineWidth = Math.max(2, Z * 0.7); g.stroke(); g.restore(); }
+  g.strokeStyle = 'rgba(20,24,30,.38)'; g.lineWidth = LW; g.stroke();
+  if (Z >= 7 && !flat) {
+    if (b.box) {                                       // 옥탑 기계실
+      const x = b.cx, y = b.cy, Q = [x - 2.5, y - 2, x + 2.5, y - 2, x + 2.5, y + 2, x - 2.5, y + 2];
+      BOXW[0].col = shade(b.wall, 0.74); BOXW[1].col = shade(b.wall, 0.9);
+      OY -= hz; drawPrism(Q, 2.6 * HK * Z, BOXW, a, null); roofPath(Q, 2.6 * HK * Z); OY += hz;
+      g.fillStyle = shade(b.roof, 1.06); g.fill(); g.strokeStyle = 'rgba(20,24,30,.3)'; g.stroke();
+    } else if (b.tank) {                               // 옥상 물탱크
+      const sx = SX(b.cx, b.cy), sy = SY(b.cx, b.cy) - hz, r = Z * 0.95;
+      g.fillStyle = '#c9a63a'; g.fillRect(sx - r, sy - r * 1.5, r * 2, r * 1.5);
+      g.beginPath(); g.ellipse(sx, sy, r, r * 0.5, 0, 0, 7); g.fill();
+      g.fillStyle = '#e0c056'; g.beginPath(); g.ellipse(sx, sy - r * 1.5, r, r * 0.5, 0, 0, 7); g.fill();
+    }
+  }
+  g.globalAlpha = 1;
+}
+/* ---------- 픽셀 스프라이트 ----------
+   캐릭터는 상자로 짠 몸을 방향 8개 × 동작별로 미리 그려 둔다(3D를 찍어서 스프라이트로 쓰는 방식).
+   한 점씩 광선을 쏴서 색을 정하므로 가장자리가 번지지 않는다. */
+const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+const C = { pants: hex('#2b2f3a'), shoe: hex('#ebe8e1'), jacket: hex('#27406a'), sleeve: hex('#e6decd'), skin: hex('#e2b895'), hood: hex('#8d9299'), pack: hex('#3b4034'), hair: hex('#1d1b1c'), mask: hex('#f3f4f2'), eye: hex('#2a2420'), rib: hex('#1c2f50') };
+let HAIR = 0;
+const CZ = { pants: hex('#3a3d42'), shoe: hex('#8f8a80'), jacket: hex('#5d6658'), sleeve: hex('#9b988c'), skin: hex('#a3b39c'), hood: hex('#6f736f'), pack: hex('#3b4034'), hair: hex('#1d1b1c'), mask: hex('#a9584a'), eye: hex('#5a1512'), rib: hex('#4a5048') };
+function bodyBoxes(ph, mode, zk) {
+  const P = zk ? CZ : C;
+  const A = mode === 2 ? 0.36 : mode === 1 ? 0.24 : 0, s = Math.sin(ph) * A, c = Math.cos(ph), bob = mode ? Math.abs(c) * 0.025 : 0, lean = zk ? 0.1 : mode === 2 ? 0.06 : 0, B = [];
+  const add = (x, y, z, hx, hy, hz, col) => B.push([x, y, z, hx, hy, hz, col]);
+  for (const sd of [-1, 1]) {
+    const f = s * sd, lift = mode ? Math.max(0, c * sd) * (mode === 2 ? 0.12 : 0.07) : 0;
+    add(sd * 0.095, f * 0.35, 0.62, 0.075, 0.085, 0.2, P.pants);
+    add(sd * 0.095, f * 0.8, 0.27 + lift, 0.07, 0.08, 0.18, P.pants);
+    add(sd * 0.095, f + 0.04, 0.045 + lift, 0.075, 0.13, 0.045, P.shoe);
+    if (zk) {                                            // 감염자: 두 팔을 앞으로 뻗는다
+      add(sd * 0.265, 0.2 + lean, 1.2 + bob + f * 0.05, 0.06, 0.13, 0.06, P.sleeve);
+      add(sd * 0.25, 0.42 + lean, 1.17 + bob + f * 0.08, 0.055, 0.1, 0.055, P.sleeve);
+      add(sd * 0.25, 0.56 + lean, 1.15 + bob + f * 0.08, 0.05, 0.05, 0.045, P.skin);
+    } else {
+    add(sd * 0.275, -f * 0.25 + lean, 1.14 + bob, 0.06, 0.07, 0.16, P.sleeve);
+    add(sd * 0.275, -f * 0.75 + lean, 0.9 + bob, 0.055, 0.065, 0.13, P.sleeve);
+    add(sd * 0.275, -f * 0.9 + lean, 0.74 + bob, 0.05, 0.055, 0.045, P.skin);
+    }
+    add(sd * 0.06, 0.15 + lean, 1.545 + bob, 0.025, 0.008, 0.02, P.eye);
+  }
+  add(0, lean * 0.5, 1.06 + bob, 0.21, 0.125, 0.25, P.jacket);
+  add(0, lean * 0.5, 0.835 + bob, 0.215, 0.13, 0.03, P.rib);
+  add(0.1, 0.128 + lean * 0.5, 1.17 + bob, 0.05, 0.006, 0.05, P.sleeve);
+  add(0, -0.14 + lean, 1.3 + bob, 0.15, 0.06, 0.07, P.hood);
+  if (!zk) add(0, -0.2 + lean * 0.5, 1.05 + bob, 0.15, 0.075, 0.2, P.pack);
+  add(0, 0.01 + lean, 1.5 + bob, 0.145, 0.14, 0.15, P.skin);
+  add(0, -0.01 + lean, 1.665 + bob, 0.155, 0.15, 0.045, P.hair);
+  if (!zk && HAIR === 1) add(0, -0.125 + lean, 1.36 + bob, 0.16, 0.05, 0.2, P.hair);                 // 긴 머리
+  if (!zk && HAIR === 2) add(0, -0.21 + lean, 1.5 + bob, 0.05, 0.05, 0.1, P.hair);                   // 묶은 머리
+  if (!zk && HAIR === 3) { add(0, -0.01 + lean, 1.685 + bob, 0.162, 0.157, 0.04, P.jacket); add(0, 0.21 + lean, 1.655 + bob, 0.13, 0.07, 0.012, P.jacket); }   // 모자
+  add(0, -0.11 + lean, 1.52 + bob, 0.155, 0.05, 0.13, P.hair);
+  add(0, 0.13 + lean, 1.615 + bob, 0.15, 0.025, 0.035, P.hair);
+  add(0, 0.147 + lean, 1.435 + bob, 0.11, 0.012, 0.065, P.mask);
+  return B;
+}
+function renderChar(zb, phi, ph, mode, zk) {
+  const hw = Math.ceil(0.66 * zb) + 2, top = Math.ceil(1.82 * HK * zb) + 3, bot = Math.ceil(0.5 * zb) + 2, w = hw * 2, h = top + bot;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data;
+  const B = bodyBoxes(ph, mode, zk), fx = Math.cos(phi), fy = Math.sin(phi), rx = -fy, ry = fx;
+  const dl = [rx + ry, fx + fy, 1 / HK], o = [0, 0, 0];
+  for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+    const a = (px - hw + 0.5) / zb, b = 2 * (py - top + 0.5) / zb, gx = (a + b) / 2, gy = (b - a) / 2;
+    o[0] = gx * rx + gy * ry; o[1] = gx * fx + gy * fy;
+    let bt = -1e9, bc = null, bax = 0;
+    for (const q of B) {
+      let t0 = -1e9, t1 = 1e9, ax = 0, ok = true;
+      for (let k = 0; k < 3; k++) {
+        const dk = dl[k];
+        if (Math.abs(dk) < 1e-9) { if (Math.abs(o[k] - q[k]) > q[3 + k]) { ok = false; break; } continue; }
+        const ta = (q[k] - q[3 + k] - o[k]) / dk, tb = (q[k] + q[3 + k] - o[k]) / dk, lo = Math.min(ta, tb), hi = Math.max(ta, tb);
+        if (lo > t0) t0 = lo; if (hi < t1) { t1 = hi; ax = k; }
+      }
+      if (ok && t0 <= t1 && t1 > bt) { bt = t1; bc = q[6]; bax = ax; }
+    }
+    if (!bc) continue;
+    let sh = 1.1;
+    if (bax < 2) { const sg = Math.sign(dl[bax]), nx = bax === 0 ? rx * sg : fx * sg, ny = bax === 0 ? ry * sg : fy * sg; sh = 0.68 + 0.3 * Math.max(0, nx * -0.5547 + ny * 0.832); }
+    const i = (py * w + px) * 4; d[i] = Math.min(255, bc[0] * sh); d[i + 1] = Math.min(255, bc[1] * sh); d[i + 2] = Math.min(255, bc[2] * sh); d[i + 3] = 255;
+  }
+  outline(d, w, h, 27, 30, 36);
+  x.putImageData(im, 0, 0); return { c, ox: hw, oy: top };
+}
+function outline(d, w, h, r, gg, b) {
+  const add = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (d[(y * w + x) * 4 + 3]) continue;
+    if ((x > 0 && d[(y * w + x - 1) * 4 + 3]) || (x < w - 1 && d[(y * w + x + 1) * 4 + 3]) || (y > 0 && d[((y - 1) * w + x) * 4 + 3]) || (y < h - 1 && d[((y + 1) * w + x) * 4 + 3])) add.push((y * w + x) * 4);
+  }
+  for (const i of add) { d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255; }
+}
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const LEAF = [[hex('#3f6244'), hex('#55804f'), hex('#6f9a5f'), hex('#8fb577')], [hex('#46603a'), hex('#5f8048'), hex('#7c9c58'), hex('#9bb872')], [hex('#4c5f45'), hex('#67805a'), hex('#84a074'), hex('#a3bb8e')]];
+function renderTree(zb, R, Hm, pal) {
+  const r = R * zb, hw = Math.ceil(r * 1.15) + 2, top = Math.ceil(Hm * HK * zb * 0.62 + r) + 3, bot = 3, w = hw * 2, h = top + bot;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data;
+  const cy0 = top - Hm * HK * zb * 0.62, tw = Math.max(1, Math.round(0.16 * zb));
+  const S = [[0, 0, r], [-0.38 * r, -0.28 * r, 0.7 * r], [0.34 * r, 0.16 * r, 0.74 * r], [0.05 * r, -0.5 * r, 0.6 * r]], P = LEAF[pal];
+  for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+    const X = px - hw + 0.5, Y = py + 0.5 - cy0, i = (py * w + px) * 4; let best = -1, nx = 0, ny = 0, nz = 0;
+    for (const s of S) { const dx = X - s[0], dy = (Y - s[1]) / 0.88, q = s[2] * s[2] - dx * dx - dy * dy; if (q > 0) { const z = Math.sqrt(q) + s[2] * 0.2; if (z > best) { best = z; nx = dx / s[2]; ny = dy / s[2]; nz = Math.sqrt(q) / s[2]; } } }
+    if (best > 0) {
+      const l = nx * -0.5 + ny * -0.62 + nz * 0.6 + (BAYER[(px & 3) + ((py & 3) << 2)] / 16 - 0.5) * 0.3, k = l > 0.62 ? 3 : l > 0.25 ? 2 : l > -0.15 ? 1 : 0, col = P[k];
+      d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
+    } else if (Math.abs(X) < tw && py >= cy0 && py < top) { const col = X < 0 ? [112, 92, 72] : [82, 66, 54]; d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255; }
+  }
+  outline(d, w, h, 38, 52, 42);
+  x.putImageData(im, 0, 0); return { c, ox: hw, oy: top };
+}
+let sprZ = 0, SPR = [], TSPR = [], ZSPR = [];
+const TSIZE = [[1.8, 5.5], [2.4, 7], [3, 8.4]];
+function buildSprites(zb) {
+  sprZ = zb; SPR = []; TSPR = []; ZSPR = [];
+  for (let dir = 0; dir < 8; dir++) { const A = [renderChar(zb, dir * Math.PI / 4, 0, 0, 1)]; for (let k = 0; k < 8; k++) A.push(renderChar(zb, dir * Math.PI / 4, k / 8 * Math.PI * 2, 1, 1)); ZSPR.push(A); }
+  for (let dir = 0; dir < 8; dir++) { const A = [renderChar(zb, dir * Math.PI / 4, 0, 0)]; for (let m = 1; m <= 2; m++) for (let k = 0; k < 8; k++) A.push(renderChar(zb, dir * Math.PI / 4, k / 8 * Math.PI * 2, m)); SPR.push(A); }
+  for (let s = 0; s < 3; s++) for (let p = 0; p < 3; p++) TSPR.push(renderTree(zb, TSIZE[s][0], TSIZE[s][1], p));
+}
+function blit(s, x, y) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(s.c, Math.round(SX(x, y) * D) - s.ox, Math.round(SY(x, y) * D) - s.oy); screen(); }
+function drawTree(t) { blit(TSPR[(t.r < 2.2 ? 0 : t.r < 2.8 ? 1 : 2) * 3 + (t.v < 0.33 ? 0 : t.v < 0.66 ? 1 : 2)], t.x, t.y); }
+function drawPlayer() {
+  const sprint = pl.run || keys.ShiftLeft, f = pl.moving ? 1 + (sprint ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0;
+  g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(pl.x, pl.y), SY(pl.x, pl.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
+  blit(SPR[pl.dir][f], pl.x, pl.y);
+}
+
+/* ---------- 한 장 그리기 ---------- */
+const vA = [], vL = [], vR = [], vB = [], ents = [];
+function occluder(e, list) {
+  const ue = e.x - e.y, de = e.x + e.y; e.hit = 0;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i]; if (ue < b.u0 || ue > b.u1 || b.d1 <= de) continue;
+    const P = b.p, n = P.length; let dmin = 1e9;
+    for (let k = 0; k < n; k += 2) {
+      const j = (k + 2) % n, u1 = P[k] - P[k + 1], u2 = P[j] - P[j + 1];
+      if ((u1 > ue) === (u2 > ue)) continue;
+      const t = (ue - u1) / (u2 - u1), d = P[k] + P[k + 1] + t * (P[j] + P[j + 1] - P[k] - P[k + 1]);
+      if (d > de && d < dmin) dmin = d;
+    }
+    const hm = flat ? Math.min(b.h, 4) : b.h;
+    if (dmin < 1e9 && dmin - de < 2 * hm * HK + 4) { e.hit = dmin - de; return i; }
+  }
+  return -1;
+}
+function draw(t) { if (S.scene === 'in' && IN.t) drawIn(); else drawWorld(t); }
+function drawWorld(t) {
+  Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
+  if (Math.round(Z * D) !== sprZ) buildSprites(Math.round(Z * D));
+  camX = pl.x; camY = pl.y;
+  /* 화면 떨림 방지: 카메라를 그림 점 단위로 맞추고, 캐릭터와 배경이 같은 반올림을 쓰게 한다 */
+  OX = (Math.round(W / 2 * D) - Math.round((camX - camY) * Z * D)) / D; OY = (Math.round(H * 0.56 * D) - Math.round((camX + camY) * Z * 0.5 * D)) / D;
+  screen(); g.fillStyle = '#d3d6cf'; g.fillRect(0, 0, W, H);
+  /* 보이는 범위(격자 좌표) */
+  const inv = (sx, sy) => { const a = (sx - OX) / Z, b = (sy - OY) * 2 / Z; return [(a + b) / 2, (b - a) / 2]; };
+  const tall = flat ? 6 : 75, c = [inv(0, 0), inv(W, 0), inv(0, H + tall * HK * Z), inv(W, H + tall * HK * Z)];
+  const x0 = Math.min(c[0][0], c[2][0]) - 6, x1 = Math.max(c[1][0], c[3][0]) + 6, y0 = Math.min(c[1][1], c[0][1]) - 6, y1 = Math.max(c[2][1], c[3][1]) + 6;
+  query(IX.a, M.areas, x0, y0, x1, y1, vA).sort((p, q) => p.ord - q.ord);
+  query(IX.l, M.lines, x0, y0, x1, y1, vL);
+  query(IX.r, M.roads, x0, y0, x1, y1, vR).sort((p, q) => p.c - q.c);
+  query(IX.b, M.blds, x0, y0, x1, y1, vB).sort((p, q) => p.dep - q.dep);
+
+  ground(); g.lineJoin = 'round'; g.lineCap = 'round';
+  g.fillStyle = '#c7c3b6'; g.beginPath(); path(M.ext, true); g.fill();
+  for (const a of vA) { g.fillStyle = AREA[a.k] || '#c7c3b6'; g.beginPath(); path(a.p, true); g.fill(); }
+  for (const l of vL) if (l.k === 'water') { g.strokeStyle = '#a9a79a'; g.lineWidth = l.w + 5; g.beginPath(); path(l.p); g.stroke(); g.strokeStyle = '#8fb0bf'; g.lineWidth = l.w; g.stroke(); }
+  g.lineCap = 'butt';
+  for (const r of vR) if (r.c >= 2) { g.strokeStyle = '#9d988b'; g.lineWidth = r.w + 6.1; g.beginPath(); path(r.p); g.stroke(); }
+  for (const r of vR) if (r.c >= 2) { g.strokeStyle = '#bcb7a9'; g.lineWidth = r.w + 5.5; g.beginPath(); path(r.p); g.stroke(); }
+  for (const r of vR) if (r.c >= 2) { g.strokeStyle = '#6c6f74'; g.lineWidth = r.w + 0.5; g.beginPath(); path(r.p); g.stroke(); }
+  g.lineCap = 'round';
+  for (const r of vR) { g.strokeStyle = r.s === 'steps' ? '#aaa598' : ROADCOL[r.c]; g.lineWidth = r.w; g.beginPath(); path(r.p); g.stroke(); }
+  if (Z >= 5) {
+    g.lineCap = 'butt';
+    for (const r of vR) if (r.c >= 3) { g.strokeStyle = '#d9b84a'; g.lineWidth = 0.28; g.beginPath(); path(r.p); g.stroke(); }
+    g.setLineDash([3, 5]);
+    for (const r of vR) if (r.c === 2 && r.w >= 6) { g.strokeStyle = 'rgba(240,240,235,.55)'; g.lineWidth = 0.18; g.beginPath(); path(r.p); g.stroke(); }
+    g.setLineDash([]);
+  }
+  for (const l of vL) {
+    if (l.k === 'rail') { g.strokeStyle = '#8b8477'; g.lineWidth = 3.2; g.beginPath(); path(l.p); g.stroke(); g.strokeStyle = '#4d4a48'; g.lineWidth = 1.5; g.setLineDash([0.4, 0.9]); g.stroke(); g.setLineDash([]); }
+    else if (l.k !== 'water' && Z >= 6) { g.strokeStyle = l.k === 'hedge' ? '#6f8e63' : 'rgba(60,62,66,.55)'; g.lineWidth = l.k === 'hedge' ? 1 : 0.25; g.beginPath(); path(l.p); g.stroke(); }
+  }
+  if (Z >= 6 && grain) { g.fillStyle = grain; g.globalAlpha = 0.5; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = 1; }
+  /* 그림자와 바닥 그늘 */
+  g.fillStyle = 'rgba(26,34,46,.2)'; g.beginPath();
+  for (const b of vB) {
+    const P = b.p, n = P.length, hm = flat ? Math.min(b.h, 4) : b.h, ox = Math.min(hm * 0.55, 26), oy = Math.min(hm * 0.14, 7);
+    for (let i = 0; i < n; i += 2) {
+      const j = (i + 2) % n, ax = P[i], ay = P[i + 1], bx = P[j], by = P[j + 1];
+      if ((bx - ax) * oy - (by - ay) * ox > 0) { g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(bx + ox, by + oy); g.lineTo(ax + ox, ay + oy); }
+      else { g.moveTo(ax, ay); g.lineTo(ax + ox, ay + oy); g.lineTo(bx + ox, by + oy); g.lineTo(bx, by); }
+      g.closePath();
+    }
+    g.moveTo(P[0] + ox, P[1] + oy); for (let i = 2; i < n; i += 2) g.lineTo(P[i] + ox, P[i + 1] + oy); g.closePath();
+  }
+  g.fill();
+  /* 나무 모으기 */
+  ents.length = 0;
+  if (Z >= 4.5) for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
+  {
+    for (const tr of treesOf(cx, cy)) { const sx = SX(tr.x, tr.y), sy = SY(tr.x, tr.y); if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 160) ents.push(tr); }
+    if (Z >= 6) for (const tr of propsOf(cx, cy)) { const sx = SX(tr.x, tr.y), sy = SY(tr.x, tr.y); if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 160) ents.push(tr); }
+  }
+  g.fillStyle = 'rgba(26,34,46,.18)'; g.beginPath();
+  for (const tr of ents) { if (tr.pr) continue; g.moveTo(tr.x + tr.r * 1.5, tr.y + 0.5); g.ellipse(tr.x + tr.r * 0.5, tr.y + 0.3, tr.r * 1.1, tr.r * 0.8, 0, 0, 7); }
+  g.fill();
+  screen();
+  /* 깊이 순서: 건물은 중심 깊이, 사람과 나무는 자기를 가리는 첫 건물 바로 앞에 */
+  ents.push(pl); for (const z of wz) ents.push(z);
+  for (const e of ents) e.slot = occluder(e, vB);
+  const fadeSet = pl.slot >= 0 ? vB[pl.slot] : null;
+  ents.sort((p, q) => (p.slot < 0 ? 1e9 : p.slot) - (q.slot < 0 ? 1e9 : q.slot) || (p.x + p.y) - (q.x + q.y));
+  let ei = 0;
+  for (let i = 0; i < vB.length; i++) {
+    while (ei < ents.length && ents[ei].slot === i) { const e = ents[ei++]; e === pl ? drawPlayer() : e.wz ? drawWz(e) : e.pr ? drawProp(e) : drawTree(e); }
+    const b = vB[i], hide = b === fadeSet || (!flat && pl.slot >= 0 && b.d1 > pl.x + pl.y && pl.x - pl.y > b.u0 - 3 && pl.x - pl.y < b.u1 + 3 && b.cx + b.cy - pl.x - pl.y < 2 * b.h * HK);
+    b.fa += ((hide ? 0.22 : 1) - b.fa) * 0.2;
+    const sy = SY(b.cx, b.cy); if (sy < -200 && b.h * HK * Z < -sy - 400) continue;
+    drawBuilding(b);
+  }
+  while (ei < ents.length) { const e = ents[ei++]; e === pl ? drawPlayer() : e.wz ? drawWz(e) : e.pr ? drawProp(e) : drawTree(e); }
+  /* 공기: 먼 곳은 뿌옇게, 가장자리는 살짝 눌러서 */
+  let gr = g.createLinearGradient(0, 0, 0, H * 0.24); gr.addColorStop(0, 'rgba(211,214,207,.7)'); gr.addColorStop(1, 'rgba(211,214,207,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, H * 0.24);
+  gr = g.createRadialGradient(W / 2, H * 0.56, Math.min(W, H) * 0.42, W / 2, H * 0.56, Math.max(W, H) * 0.85); gr.addColorStop(0, 'rgba(40,46,52,0)'); gr.addColorStop(1, 'rgba(40,46,52,.3)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  posterize();
+  /* 글자와 조이스틱은 선명한 겹에 따로 */
+  u.setTransform(UD, 0, 0, UD, 0, 0); u.clearRect(0, 0, W, H);
+  if (Z >= 10) {
+    u.font = '600 11px Pretendard, sans-serif'; u.textAlign = 'center'; u.textBaseline = 'middle';
+    for (const b of vB) {
+      if (!b.n || b.area < 260) continue;
+      const sx = SX(b.cx, b.cy), sy = SY(b.cx, b.cy) - (b.fa < 0.6 ? 1.1 : flat ? Math.min(b.h, 4) : b.h) * HK * Z - 12;
+      if (sx < 40 || sx > W - 40 || sy < 70 || sy > H - 40) continue;
+      const w = u.measureText(b.n).width + 12;
+      u.fillStyle = 'rgba(244,241,234,.94)'; u.fillRect(Math.round(sx - w / 2), Math.round(sy - 9), Math.round(w), 18); u.strokeStyle = 'rgba(34,38,43,.3)'; u.lineWidth = 1; u.strokeRect(Math.round(sx - w / 2) + 0.5, Math.round(sy - 9) + 0.5, Math.round(w) - 1, 17);
+      u.fillStyle = '#22262b'; u.fillText(b.n, sx, sy + 0.5);
+    }
+  }
+  drawPlaceMarks();
+  drawStick();
+}
+/* 색 단계를 줄이고 점묘로 메운다: 번진 가장자리와 그러데이션이 픽셀 그림 결로 정리된다 */
+const QT = new Uint8Array(16 * 320);
+for (let t = 0; t < 16; t++) for (let v = 0; v < 320; v++) { const q = Math.floor((v - 32 + (t / 16 - 0.5) * 8 + 4) / 8) * 8 + 4; QT[t * 320 + v] = clamp(q, 4, 252); }
+function posterize() {
+  const w = cv.width, h = cv.height, im = g.getImageData(0, 0, w, h), d = im.data;
+  const bx = (-Math.round(OX * D)) & 3, by = (-Math.round(OY * D)) & 3;   // 망점 무늬를 화면이 아니라 땅에 붙인다. 안 그러면 걸을 때 무늬가 흘러 지글거린다
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) { const t = BAYER[((x + bx) & 3) + (((y + by) & 3) << 2)] * 320 + 32; d[i] = QT[t + d[i]]; d[i + 1] = QT[t + d[i + 1]]; d[i + 2] = QT[t + d[i + 2]]; }
+  g.putImageData(im, 0, 0);
+}
+
+function drawStick() {                                  // 이동 스틱: 쉬고 있을 때도 왼쪽 아래에 자리를 보여 준다
+  const bx = joy ? joy.x : 104, by = joy ? joy.y : H - 88, a = joy ? 1 : 0.55;
+  u.globalAlpha = a; u.lineWidth = 1.5; u.strokeStyle = 'rgba(255,255,255,.45)'; u.fillStyle = 'rgba(24,28,34,.4)'; u.beginPath(); u.arc(bx, by, 52, 0, 7); u.fill(); u.stroke();
+  u.fillStyle = 'rgba(244,241,234,.92)'; u.strokeStyle = 'rgba(24,28,34,.6)'; u.beginPath(); u.arc(bx + jx * 46, by + jy * 46, 22, 0, 7); u.fill(); u.stroke(); u.globalAlpha = 1;
+}
+/* ---------- HUD ---------- */
+let gameMin = 8 * 60 + 40, gameDay = 0, hudT = 0;
+const DAYS = ['화', '수', '목', '금', '토', '일', '월'];
+function hud(dt) {
+  const dm = dt * 1440 / 2700; gameMin += dm; if (gameMin >= 1440) { gameMin -= 1440; gameDay++; }   // 하루 = 현실 45분
+  if (started) needs(dm);
+  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
+  const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
+  $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  $('clock').lastElementChild.textContent = '2021. 3. ' + (2 + gameDay) + '. ' + DAYS[gameDay % 7];
+  if (S.scene === 'in') { const r = IN.room[Math.floor(pl.y) * IN.w + Math.floor(pl.x)]; $('where').firstElementChild.textContent = out(S.floor) ? fname(S.floor) : 'TIP 생활관 ' + fname(S.floor); $('where').lastElementChild.textContent = RNAME[r] || '복도'; return; }
+  let road = null, rd = 30;
+  query(IX.r, M.roads, pl.x - 30, pl.y - 30, pl.x + 30, pl.y + 30, tmpR);
+  for (const r of tmpR) if (r.n) { const d = distLine(pl.x, pl.y, r.p); if (d < rd) { rd = d; road = r; } }
+  let near = null, nd = 90;
+  query(IX.b, M.blds, pl.x - 90, pl.y - 90, pl.x + 90, pl.y + 90, tmpB);
+  for (const b of tmpB) if (b.n) { const d = Math.hypot(b.cx - pl.x, b.cy - pl.y); if (d < nd) { nd = d; near = b; } }
+  $('where').firstElementChild.textContent = road ? road.n : near ? near.n : '정왕동';
+  $('where').lastElementChild.textContent = near && road ? near.n + ' 근처' : pl.run ? '달리는 중' : '걷는 중';
+}
+
+/* ---------- 전체 지도 ---------- */
+let mapImg = null, MB = null;
+function buildMapImage() {
+  const E = M.ext; let u0 = 1e9, u1 = -1e9, d0 = 1e9, d1 = -1e9;
+  for (let i = 0; i < E.length; i += 2) { const u = E[i] - E[i + 1], d = E[i] + E[i + 1]; u0 = Math.min(u0, u); u1 = Math.max(u1, u); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
+  const S = 1400 / Math.max(u1 - u0, d1 - d0); MB = { u0, d0, S, w: Math.ceil((u1 - u0) * S), h: Math.ceil((d1 - d0) * S) };
+  const c = document.createElement('canvas'); c.width = MB.w; c.height = MB.h; const x = c.getContext('2d');
+  x.setTransform(S, S, -S, S, -u0 * S, -d0 * S);
+  const P = (p, cl) => { x.beginPath(); x.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i], p[i + 1]); if (cl) x.closePath(); };
+  x.fillStyle = '#e4e0d6'; P(E, true); x.fill();
+  for (const a of M.areas.slice().sort((p, q) => p.ord - q.ord)) { x.fillStyle = { grass: '#c3d0a8', forest: '#b1c398', water: '#a9c4d0', pitch: '#a3c4ab', parking: '#d3d3d0', ind: '#dcd9dc', farm: '#dcdabb' }[a.k] || '#e4e0d6'; P(a.p, true); x.fill(); }
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  for (const l of M.lines) { if (l.k === 'water') { x.strokeStyle = '#a9c4d0'; x.lineWidth = l.w; P(l.p); x.stroke(); } else if (l.k === 'rail') { x.strokeStyle = '#6b6862'; x.lineWidth = 3; P(l.p); x.stroke(); } }
+  for (const r of M.roads) { if (r.c < 1) continue; x.strokeStyle = r.c >= 3 ? '#fbfaf6' : '#f2efe8'; x.lineWidth = Math.max(r.w, 4); P(r.p); x.stroke(); }
+  for (const b of M.blds) { x.fillStyle = b.k === 'univ' ? '#b5482f' : b.k === 'apt' ? '#a9a59b' : b.k === 'ind' ? '#b3b6bd' : '#bdb7aa'; P(b.p, true); x.fill(); }
+  mapImg = c;
+}
+let mv = { s: 1, x: 0, y: 0 };
+function drawMap() {
+  const c = $('mapc'), r = { width: c.offsetWidth, height: c.offsetHeight }; c.width = r.width * D; c.height = r.height * D; const x = c.getContext('2d');
+  mv.s = Math.min(r.width / MB.w, r.height / MB.h); mv.x = (r.width - MB.w * mv.s) / 2; mv.y = (r.height - MB.h * mv.s) / 2;
+  x.setTransform(D, 0, 0, D, 0, 0); x.drawImage(mapImg, mv.x, mv.y, MB.w * mv.s, MB.h * mv.s);
+  const px = mv.x + (pl.x - pl.y - MB.u0) * MB.S * mv.s, py = mv.y + (pl.x + pl.y - MB.d0) * MB.S * mv.s;
+  if (!has('lost')) { x.fillStyle = '#f4f1ea'; x.beginPath(); x.arc(px, py, 7, 0, 7); x.fill(); x.fillStyle = '#22262b'; x.beginPath(); x.arc(px, py, 4.5, 0, 7); x.fill(); }   // 길치는 지도에서 제 위치를 못 짚는다
+  x.font = '600 11px Pretendard, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#22262b';
+  for (const p of M.pois) if (p.k === 'station') { const sx = mv.x + (p.x - p.y - MB.u0) * MB.S * mv.s, sy = mv.y + (p.x + p.y - MB.d0) * MB.S * mv.s; x.fillText(p.n + '역', sx, sy - 8); x.fillRect(sx - 3, sy - 3, 6, 6); }
+  for (const p of PLACES) { const sx = mv.x + (p.x - p.y - MB.u0) * MB.S * mv.s, sy = mv.y + (p.x + p.y - MB.d0) * MB.S * mv.s; x.fillStyle = '#b5482f'; x.fillRect(sx - 3, sy - 3, 6, 6); x.fillStyle = '#22262b'; if (p.f !== 'st1') x.fillText(p.n, sx, sy - 8); }
+  for (const b of S.wd || []) { const sx = mv.x + (b.x - b.y - MB.u0) * MB.S * mv.s, sy = mv.y + (b.x + b.y - MB.d0) * MB.S * mv.s; x.fillStyle = '#3d5a80'; x.fillRect(sx - 3, sy - 3, 6, 6); x.fillStyle = '#22262b'; x.fillText('가방', sx, sy - 8); }
+  const tip = M.blds.find(b => b.n === 'TIP 생활관'); if (tip) x.fillText('산기대', mv.x + (tip.cx - tip.cy - MB.u0) * MB.S * mv.s + 24, mv.y + (tip.cx + tip.cy - MB.d0) * MB.S * mv.s - 10);
+}
+function toggleMap() { mapOpen = !mapOpen; $('mapv').style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) drawMap(); }
+$('mapc').addEventListener('click', e => {
+  if (!$('tp').checked) return;
+  const r = { left: $('mapc').offsetLeft, top: $('mapc').offsetTop }, u = (PX(e) - r.left - mv.x) / mv.s / MB.S + MB.u0, d = (PY(e) - r.top - mv.y) / mv.s / MB.S + MB.d0, tx = (u + d) / 2, ty = (d - u) / 2;
+  let best = null, bd = 1e9;
+  for (const rd of M.roads) for (let i = 0; i < rd.p.length; i += 2) { const q = Math.hypot(rd.p[i] - tx, rd.p[i + 1] - ty); if (q < bd) { bd = q; best = [rd.p[i], rd.p[i + 1]]; } }
+  if (best) { pl.x = camX = best[0]; pl.y = camY = best[1]; toggleMap(); }
+});
+
+/* ---------- 물건 ----------
+   이름은 상표 없이 종류로만 쓴다. 무게는 kg. */
+const ITEMS = {};
+`cupramen|컵라면|식량|0.11|뜨거운 물만 있으면 된다.
+ramen|봉지라면|식량|0.12|끓일 방법이 있어야 한다. 부숴 먹어도 된다.
+rice|즉석밥|식량|0.21|데우지 않아도 먹을 수는 있다.
+tuna|참치 통조림|식량|0.15|따개 없이 열린다. 오래 간다.
+ham|햄 통조림|식량|0.34|짜고 든든하다. 오래 간다.
+kimbap|삼각김밥|식량|0.11|유통기한이 오늘까지다.
+dosirak|편의점 도시락|식량|0.4|하루 이틀이면 상한다.
+snack|과자|식량|0.09|배는 안 차지만 기분은 낫다.
+choco|초코바|식량|0.05|작고 열량이 높다.
+ebar|에너지바|식량|0.05|한 끼를 미룰 수 있다.
+cereal|시리얼|식량|0.5|우유가 없어도 먹을 만하다.
+bread|식빵|식량|0.4|며칠 안에 곰팡이가 핀다.
+egg|계란 10구|식량|0.6|깨지기 쉽다. 익혀야 한다.
+kimchi|김치 한 통|식량|0.9|시어질 뿐 쉽게 상하지 않는다.
+gim|조미김|식량|0.03|밥만 있으면 된다.
+gochu|고추장 튜브|식량|0.12|뭐든 먹을 만하게 만든다.
+apple|사과|식량|0.25|일주일은 버틴다.
+gyul|귤|식량|0.1|겨울 끝물이라 조금 말랐다.
+jelly|젤리|식량|0.07|당이 떨어질 때 좋다.
+chicken|닭가슴살 팩|식량|0.12|냉장 보관이 필요하다.
+mandu|냉동만두|식량|0.7|녹으면 금방 상한다.
+coffeemix|믹스커피 묶음|식량|0.24|스무 개쯤 남았다.
+protein|단백질 보충제|식량|1.0|물에 타 먹는다. 누군가 꽤 아꼈을 것이다.
+water5|생수 500ml|음료|0.5|들고 다니기 좋다.
+water2|생수 2L|음료|2.0|무겁지만 이틀은 버틴다.
+ion|이온음료|음료|0.5|땀을 많이 흘렸을 때 좋다.
+cancoffee|캔커피|음료|0.2|잠을 조금 미룰 수 있다.
+edrink|에너지드링크|음료|0.25|잠을 미루는 대신 나중에 더 피곤하다.
+milk|우유|음료|0.5|냉장고가 꺼지면 하루를 못 간다.
+cola|콜라|음료|0.5|당과 카페인.
+beer|캔맥주|음료|0.36|반입 금지 품목이었다. 이제 뭐라 할 사람이 없다.
+soju|소주|음료|0.5|반입 금지 품목이었다. 소독에는 도수가 모자라다.
+pet|빈 페트병|음료|0.03|정수기에서 물을 받아 둘 수 있다.
+band|밴드|의약|0.02|긁힌 상처에 붙인다.
+bandage|압박붕대|의약|0.05|피를 멎게 하고 삔 곳을 고정한다.
+betadine|소독약|의약|0.1|상처가 곪지 않게 한다.
+painkiller|해열진통제|의약|0.03|열과 통증을 가라앉힌다.
+coldmed|감기약|의약|0.03|기침 소리를 줄여 준다.
+digest|소화제|의약|0.03|상한 것을 먹었을 때 조금 도움이 된다.
+pas|파스|의약|0.04|근육통에 붙인다.
+mask|마스크|의약|0.01|2021년에는 어디에나 있다.
+sanitizer|손소독제|의약|0.1|건물 입구마다 놓여 있던 것이다.
+wipes|물티슈|의약|0.25|물 없이 닦을 수 있다.
+thermo|체온계|의약|0.05|열이 나는지 확인한다.
+ointment|상처 연고|의약|0.02|작은 상처가 덧나지 않게 한다.
+vitamin|종합 비타민|의약|0.1|제대로 못 먹는 날이 길어지면 필요하다.
+cutter|커터칼|도구|0.04|상자를 뜯고 천을 자른다. 무기로는 못 쓴다.
+scissors|가위|도구|0.08|천과 테이프를 자른다.
+driver|드라이버 세트|도구|0.3|문고리와 가구를 분해한다.
+multitap|멀티탭|도구|0.4|전기가 살아 있는 동안은 쓸모가 있다.
+lighter|라이터|도구|0.02|반입 금지 품목이었다. 불을 붙인다.
+flash|손전등|도구|0.2|건전지가 들어 있다.
+battery|건전지|도구|0.1|손전등과 라디오에 쓴다.
+powerbank|보조배터리|도구|0.25|폰을 두 번쯤 충전할 수 있다.
+cable|충전 케이블|도구|0.04|묶는 데도 쓸 수 있다.
+tape|박스테이프|도구|0.2|붙이고 감고 막는다.
+ducttape|청테이프|도구|0.25|박스테이프보다 질기다.
+ties|케이블타이|도구|0.05|한번 조이면 풀리지 않는다.
+rope|빨랫줄|도구|0.15|묶거나 내려보내는 데 쓴다.
+hanger|옷걸이|도구|0.05|펴면 철사가 된다.
+opener|캔따개|도구|0.05|따개 없는 통조림을 연다.
+chopsticks|나무젓가락|도구|0.01|불쏘시개로도 쓴다.
+papercup|종이컵 한 줄|도구|0.1|물을 나눠 마실 수 있다.
+kettle|전기포트|도구|0.9|반입 금지 품목이었다. 전기가 있으면 물을 끓인다.
+burner|휴대용 버너|도구|0.9|반입 금지 품목이었다. 부탄가스가 필요하다.
+butane|부탄가스|도구|0.3|버너에 끼운다. 불 가까이 두지 말 것.
+pan|프라이팬|도구|0.8|반입 금지 품목이었다. 휘두를 수도 있다.
+ext|소화기|도구|3.3|불을 끄고, 뿌려서 시야를 가리고, 휘두를 수 있다.
+elight|휴대용 비상조명등|도구|0.4|뽑으면 켜진다. 숙소마다 벽에 달려 있다.
+umbrella|장우산|도구|0.4|비를 막고, 급하면 밀어낼 수 있다.
+basket|빨래바구니|도구|0.5|많이 담을 수 있지만 두 손이 묶인다.
+detergent|세탁 세제|도구|1.0|옷의 피를 뺀다.
+bleach|락스|도구|1.1|소독에 쓴다. 다른 세제와 섞으면 안 된다.
+towel|수건|도구|0.2|닦고, 감고, 찢어서 붕대로 쓴다.
+blanket|이불|도구|1.8|밤에는 이것 없이 못 버틴다.
+box|골판지 상자|도구|0.3|창문을 가리거나 물건을 담는다.
+broom|빗자루|도구|0.5|자루가 길다.
+mop|대걸레|도구|0.8|자루가 길고 단단하다.
+bat|야구방망이|무기|0.9|이 층에서 제일 믿을 만한 물건이다.
+dumbbell|덤벨 5kg|무기|5.0|너무 무겁다. 그래도 단단하다.
+guitar|통기타|무기|2.0|한 번 휘두르면 끝이다. 소리가 크다.
+stand|책상 스탠드|무기|1.1|전기가 있으면 조명, 없으면 둔기.
+hoodie|후드티|의류|0.5|얇지만 팔을 가린다.
+jumper|과 점퍼|의류|0.7|두껍고 소매가 질기다.
+padding|패딩|의류|1.0|밤과 새벽에 필요하다. 물리는 것도 조금 막는다.
+jeans|청바지|의류|0.6|질기다.
+trpants|트레이닝 바지|의류|0.4|움직이기 편하다.
+socks|양말|의류|0.05|젖으면 갈아 신어야 한다.
+sneakers|운동화|의류|0.7|오래 뛸 수 있다.
+slippers|슬리퍼|의류|0.3|조용하지만 뛸 수 없다.
+gloves|목장갑|의류|0.05|유리와 철사를 만질 수 있다.
+cap|모자|의류|0.1|비와 햇빛을 가린다.
+backpack|백팩|가방|0.7|더 많이 들 수 있다.
+ecobag|에코백|가방|0.15|가볍지만 한 손이 묶인다.
+crossbag|크로스백|가방|0.3|작은 물건을 따로 넣는다.
+carrier|캐리어|가방|3.5|많이 들어가지만 바퀴 소리가 크다.
+shopbag|종이 쇼핑백|가방|0.08|비에 젖으면 찢어진다.
+bookmath|전공서적 (공업수학)|책|1.3|두껍다. 지금은 받침대로나 쓴다.
+bookcircuit|전공서적 (회로이론)|책|1.2|전기를 다룰 일이 생기면 읽어 둘 만하다.
+bookaid|응급처치 교재|책|0.5|읽어 두면 처치가 빨라진다.
+booktoeic|토익 문제집|책|0.9|불쏘시개로는 훌륭하다.
+novel|소설책|책|0.35|긴 밤을 버티게 해 준다.
+note|노트|책|0.2|기록을 남기거나 찢어서 쓴다.
+cookbook|자취 요리책|책|0.5|있는 재료로 먹을 만한 것을 만드는 법.
+phone|스마트폰|전자|0.19|통신은 불안정하다. 손전등과 시계로 쓴다.
+laptop|노트북|전자|1.6|배터리가 남아 있다. 와이파이는 끊겼다.
+earbuds|무선 이어폰|전자|0.05|끼면 주변 소리가 안 들린다.
+speaker|블루투스 스피커|전자|0.5|큰 소리를 낼 수 있다. 어디서 틀지가 중요하다.
+calc|공학용 계산기|전자|0.15|쓸 일이 있을지는 모르겠다.
+usb|USB 메모리|전자|0.01|누군가의 과제가 들어 있다.
+idcard|학생증|잡화|0.01|도서관과 실습실 출입에 썼다.
+cardkey|카드키 (912호)|잡화|0.01|우리 방 문을 연다.
+coins|동전 지갑|잡화|0.1|자판기와 코인 세탁기에 쓴다.
+pen|필기구|잡화|0.03|적을 일이 생긴다.
+postit|포스트잇|잡화|0.03|문에 메모를 남길 수 있다.
+mirror|손거울|잡화|0.1|모퉁이 너머를 볼 수 있다.
+cigar|담배|잡화|0.02|반입 금지 품목이었다. 누군가에겐 값진 물건이다.
+boardgame|보드게임|잡화|0.8|버티는 날이 길어지면 필요해진다.
+earplug|귀마개|잡화|0.01|잠은 잘 오지만 위험하다.
+sample|감염 검체|의약|0.05|쓰러진 감염자에게서 얻었다. 다섯 개와 손소독제가 있으면 임시 치료제를 만들 수 있다.
+golfclub|골프채|무기|0.4|7번 아이언. 길고 단단하다.
+wrench|몽키스패너|무기|0.6|공구 선반에 있던 것. 손에 잘 잡힌다.
+knife|주방칼|무기|0.2|주방에서 가져왔다. 빠르지만 가까이 붙어야 한다.
+axe|소방 도끼|무기|1.8|소방서 장비실에 있던 것. 무겁고 세다.
+bat|야구 배트|무기|0.9|알루미늄이다. 휘두르면 소리가 크게 난다.
+hammer|망치|무기|0.6|못 박는 쪽과 빼는 쪽이 있다.
+pipe|쇠파이프|무기|1.2|공장 자재. 길어서 닿기 전에 칠 수 있다.
+crowbar|빠루|무기|1.4|무겁지만 한 방이 세다.
+shovel|삽|무기|1.6|철물점 앞에 세워 두던 것.
+cue|당구 큐|무기|0.5|가볍고 길다. 오래는 못 쓴다.
+slingshot|새총|무기|0.15|문방구에서 팔던 것. 쇠구슬을 쏜다. 조용하다.
+marble|쇠구슬|잡화|0.01|새총에 쓴다.
+nailgun|충전 타카|무기|2.4|못을 쏜다. 가까워야 맞는다.
+nails|타카핀|잡화|0.01|충전 타카에 쓴다.
+baseball|야구공|무기|0.15|던져서 맞히면 잠깐 멈춘다. 다시 주울 수 있다.
+pistol|38구경 권총|무기|0.7|지구대 무기고에 있던 것. 소리가 동네 끝까지 간다.
+ammo38|38구경 탄|잡화|0.02|권총에 쓴다.
+armkey|무기고 열쇠|잡화|0.02|지구대 무기고 문이 이걸로 열린다.
+diesel|경유 말통|도구|8.0|20리터짜리. 무겁다. 발전기에 넣을 수 있다.
+trainkey|기관사 열쇠|잡화|0.05|열차 운전실 열쇠. 역무실 열쇠함에 있었다.
+stationcard|역무원 출입증|잡화|0.01|역무실 문이 이걸로 열린다.
+baton|삼단봉|무기|0.5|지구대 장비 보관함에 있던 것.
+masterkey|마스터키|잡화|0.05|건물의 잠긴 문과 현관 셔터를 연다. 1층 사감실에 있던 것이다.
+cure|임시 치료제|의약|0.1|감염을 가라앉힌다. 만드는 데 든 것을 생각하면 아껴야 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
+
+/* 장소와 가구에 따라 나오는 물건이 다르다. [최소, 최대] 번 뽑고, 숫자는 뽑힐 비중 */
+const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], trainkey: ['trainkey'], jerry: ['diesel'] };
+const LOOT = {
+  'cvs:counter': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
+  'cvs:fridge': [3, 6, 'water5:8 water2:4 cola:5 ion:5 cancoffee:6 edrink:4 milk:3 beer:3 kimbap:4 dosirak:3'],
+  'cafe:counter': [1, 3, 'bread:6 coffeemix:4 cancoffee:4 milk:4 papercup:4 jelly:2 choco:3'],
+  'cafe:fridge': [1, 3, 'milk:6 water5:4 cola:3 apple:2 gyul:2'],
+  'book:books': [1, 3, 'pen:6 note:6 postit:4 tape:4 scissors:3 cutter:3 calc:2 bookmath:3 bookcircuit:3 booktoeic:3 novel:3 battery:2 usb:2'],
+  'book:counter': [1, 3, 'pen:5 note:5 postit:5 tape:5 scissors:3 cutter:3 calc:2 battery:3 usb:3 cable:2'],
+  'health:closet': [3, 6, 'painkiller:6 coldmed:5 band:6 ointment:5 mask:6 sanitizer:5 vitamin:3 wipes:3'],
+  'health:desk': [1, 3, 'pen:3 note:3 mask:5 sanitizer:4 band:3 painkiller:2'],
+  'lobby:counter': [1, 2, 'pen:4 note:3 mask:5 sanitizer:5 coins:2 elight:2 battery:2'],
+  'bank:counter': [0, 2, 'pen:5 coins:5 note:3 mask:3'],
+  'gym:lshelf': [1, 3, 'dumbbell:5 protein:5 ion:5 water5:5 ebar:4 band:3 ointment:3 slippers:2 sneakers:2'],
+  'gx:lshelf': [0, 2, 'water5:4 ion:3 band:3 slippers:2 ointment:2'],
+  'pp:lshelf': [0, 2, 'water5:4 ion:3 coins:3 snack:2'],
+  'golf:lshelf': [1, 2, 'golfclub:8 water5:3 ion:3 cancoffee:2 coins:3'],
+  'kara:counter': [1, 3, 'coins:6 cola:4 snack:4 beer:3 cancoffee:3 lighter:2 battery:3 earplug:2'],
+  'lab:desk': [1, 4, 'laptop:2 cable:5 usb:4 powerbank:3 battery:4 multitap:3 calc:2 pen:3 note:3 coffeemix:4 cupramen:3 tape:3 cutter:3 scissors:2 earbuds:2 stand:2 edrink:3'],
+  'lab:lshelf': [1, 3, 'wrench:5 tape:5 cutter:4 battery:5 multitap:3 cable:4 elight:3 box:3 butane:2 burner:1 scissors:2'],
+  'startup:desk': [1, 3, 'laptop:2 cable:4 usb:4 powerbank:3 postit:4 pen:3 note:3 coffeemix:3 snack:3 edrink:3'],
+  'startup:lshelf': [1, 3, 'wrench:3 tape:4 cutter:4 battery:5 cable:4 box:4 multitap:2 elight:2'],
+  'startup:counter': [1, 3, 'water5:5 papercup:5 coffeemix:5 snack:4 choco:3 cancoffee:3'],
+  'seminar:counter': [1, 3, 'water5:6 papercup:5 coffeemix:5 snack:3 pen:3 note:3 postit:3'],
+  'admin:desk': [2, 4, 'pen:4 note:4 postit:3 tape:2 scissors:3 painkiller:3 band:3 coldmed:2 coffeemix:3 battery:3 cable:2 lighter:1 mask:4 sanitizer:3'],
+  'admin:closet': [0, 2, 'note:5 pen:4 tape:3 box:3 battery:2'],
+  'rest:counter': [1, 3, 'papercup:5 chopsticks:6 water5:4 gim:3 kimchi:3 wipes:3'],
+  'kitchen:counter': [2, 4, 'knife:4 pan:4 rice:5 ramen:4 gim:3 gochu:3 kimchi:3 egg:3 tuna:3 ham:3 opener:2 lighter:2 butane:2 burner:2 papercup:2 chopsticks:3'],
+  'kitchen:fridge': [2, 5, 'kimchi:4 egg:4 chicken:4 mandu:4 milk:3 water2:4 cola:3 apple:2'],
+  'recep:counter': [1, 3, 'water5:5 papercup:4 snack:4 bread:3 cancoffee:3 wipes:2'], 'recep:closet': [1, 3, 'elight:3 battery:4 tape:3 box:3 multitap:2 mask:3'],
+  'vip:fridge': [2, 4, 'water5:5 beer:4 cola:3 ion:3 soju:1 jelly:2'], 'vip:closet': [0, 2, 'slippers:3 wipes:3 mirror:2 novel:2'],
+  'pantry:counter': [1, 3, 'coffeemix:6 papercup:5 cupramen:3 snack:3 gim:2'], 'pantry:fridge': [1, 3, 'water5:5 milk:3 cola:3 kimchi:2'],
+  'mess:counter': [2, 4, 'rice:6 gim:5 kimchi:5 chopsticks:5 papercup:4 water2:3 tuna:3'], 'mess:table': [0, 1, 'papercup:4 chopsticks:4 mask:3 wipes:2'],
+  'foodc:counter': [2, 4, 'ramen:6 rice:5 mandu:4 egg:3 ham:3 gochu:3 pan:2 knife:2 opener:2 butane:2 burner:1 cola:3'], 'foodc:fridge': [2, 5, 'mandu:5 chicken:4 egg:4 kimchi:3 milk:3 cola:4 water2:3'],
+  '*:tvst': [0, 2, 'cable:4 battery:4 earbuds:2 powerbank:2 lighter:2 tape:2 scissors:2 note:2'], '*:table': [0, 2, 'cupramen:3 snack:3 cancoffee:3 lighter:2 wipes:2 pen:2'],
+  '*:sink': [1, 3, 'knife:3 pan:3 ramen:5 rice:4 tuna:3 gim:3 coffeemix:3 wipes:3 lighter:2 scissors:2 butane:2'], '*:stove': [0, 2, 'pan:4 butane:4 burner:2 lighter:3'],
+  '*:gond': [1, 4, 'snack:6 choco:4 ramen:5 cupramen:5 tuna:3 wipes:3 battery:3 tape:2'], '*:register': [0, 2, 'coins:6 pen:3 lighter:3 mask:3 cutter:2 tape:2'],
+  '*:showcase': [0, 2, 'bread:5 choco:3 jelly:3'], '*:pcdesk': [0, 2, 'earbuds:4 cable:4 cancoffee:3 cupramen:3 snack:3 powerbank:2 lighter:2'],
+  '*:schooldesk': [0, 1, 'pen:5 note:5 scissors:2 snack:2 cutter:2 baseball:1'], '*:locker': [0, 2, 'hoodie:3 towel:3 sneakers:2 snack:3 water5:3 band:2 umbrella:2 bat:1 baseball:1'],
+  '*:machine': [0, 2, 'wrench:4 hammer:3 pipe:3 tape:3 cutter:3'], '*:pallet': [0, 2, 'box:5 tape:4 water5:3 pipe:2 cupramen:2'], '*:rack': [1, 3, 'box:5 tape:4 pipe:3 battery:3 butane:2 multitap:2 water5:3'],
+  '*:bench': [1, 3, 'hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
+  '*:mirror': [0, 2, 'scissors:5 towel:4 wipes:3'], '*:pool': [0, 1, 'cue:5 coins:3 lighter:2 cigar:2'], '*:mail': [0, 1, 'note:3 pen:1'], '*:freezer': [0, 2, 'jelly:3 milk:2 water5:2'],
+  'hw:gond': [2, 4, 'hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3'], 'hw:rack': [1, 3, 'pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
+  'sport:gond': [1, 3, 'bat:5 baseball:6 golfclub:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
+  'stat:gond': [1, 3, 'slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
+  'cvs:gond': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
+  'pharm:gond': [2, 4, 'painkiller:5 coldmed:5 band:5 mask:6 sanitizer:5 vitamin:4 ointment:3'], 'bakery:showcase': [2, 4, 'bread:8 choco:2 jelly:2'], 'cafe2:showcase': [1, 3, 'bread:5 choco:3 cancoffee:3'], 'cafe2:sink': [1, 2, 'coffeemix:5 milk:3 water5:3'],
+  'eat:sink': [1, 3, 'knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
+  'factory:machine': [0, 2, 'wrench:5 hammer:4 pipe:4 crowbar:2 tape:3'], 'labu:bench': [1, 3, 'wrench:4 hammer:3 nails:3 nailgun:1 cutter:4 tape:4 cable:3 battery:3'],
+  'daiso:gond': [2, 5, 'tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
+  'cosme:gond': [1, 4, 'mask:6 sanitizer:6 wipes:6 vitamin:4 band:4 towel:2 painkiller:1'], 'elec:showcase': [1, 3, 'powerbank:5 earbuds:4 cable:5 battery:5 multitap:3 elight:3'],
+  'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
+  'ffood:fridge': [1, 3, 'cola:6 water5:3 ham:3 bread:4 milk:2'], 'cinema:showcase': [1, 3, 'snack:6 cola:4 choco:3 jelly:3'], 'hroom:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'], 'hotel:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'],
+  'soffice:desk': [1, 3, 'pen:4 note:4 coffeemix:4 elight:3 battery:3 mask:3 cancoffee:2'], 'mech:lshelf': [1, 3, 'wrench:5 tape:4 battery:4 elight:3 cable:3 box:2'],
+  'mart:counter': [2, 4, 'ramen:8 cupramen:6 rice:6 tuna:6 ham:5 gim:5 snack:6 choco:4 bread:3 jelly:3 wipes:3 coffeemix:3'], 'mart:fridge': [2, 5, 'water5:8 water2:5 ion:5 cola:5 milk:3 beer:4 cancoffee:4'], 'mart:lshelf': [2, 4, 'butane:5 burner:3 battery:5 lighter:4 tape:4 towel:3 ecobag:3 multitap:2 scissors:2 box:3'],
+  'pharm:closet': [3, 6, 'painkiller:6 coldmed:5 band:6 ointment:5 mask:6 sanitizer:5 vitamin:3 wipes:3'], 'pharm:counter': [1, 3, 'vitamin:4 band:4 mask:4 sanitizer:4 pen:2'],
+  'gasr:counter': [2, 4, 'cancoffee:6 snack:5 choco:4 lighter:4 cigar:3 water5:5 ebar:3 battery:3'], 'gasr:lshelf': [1, 3, 'wrench:5 tape:4 butane:4 burner:2 box:3 multitap:2 elight:3'], 'gasr:fridge': [2, 4, 'water5:6 cancoffee:5 ion:4 cola:4 edrink:3'],
+  'police:desk': [1, 3, 'pen:4 note:4 elight:4 battery:4 coffeemix:3 band:3 mask:3'], 'police:closet': [1, 3, 'baton:5 elight:4 battery:4 band:4 tape:2'], 'police:counter': [0, 2, 'pen:5 note:4 mask:4 sanitizer:3'],
+  'office:closet': [0, 2, 'note:5 pen:4 tape:3 battery:2'], 'office:books': [0, 2, 'note:5 pen:3 postit:3 novel:2'],
+  'parcel:lshelf': [1, 3, 'box:6 snack:3 cereal:2 protein:3 vitamin:3 sneakers:2 powerbank:3 cable:3 earbuds:2 multitap:2 novel:2 boardgame:1 mask:3 sanitizer:3 tuna:2 ham:2 water2:2 dumbbell:1 pan:1'],
+  'office:desk': [2, 4, 'pen:4 note:4 postit:3 tape:2 scissors:3 painkiller:3 band:3 coldmed:2 coffeemix:3 battery:3 cable:2 lighter:1 mask:4 sanitizer:3'],
+  'dorm:desk': [1, 4, 'pen:8 note:6 bookmath:3 bookcircuit:3 booktoeic:3 cable:5 powerbank:3 earbuds:3 usb:2 cutter:4 scissors:4 tape:3 postit:5 calc:2 painkiller:3 coldmed:2 band:3 mask:6 sanitizer:4 edrink:3 choco:4 snack:3 cupramen:2 coffeemix:3 lighter:1 cigar:1 battery:2 stand:2 laptop:1 idcard:2 coins:2 vitamin:2 earplug:2 mirror:1 novel:2 thermo:1 ointment:2'],
+  'dorm:closet': [2, 5, 'hoodie:6 jumper:3 padding:3 jeans:5 trpants:4 socks:7 towel:6 cap:3 backpack:3 ecobag:4 crossbag:2 carrier:2 hanger:8 umbrella:4 bat:1 blanket:3 shopbag:4 gloves:1 dumbbell:1 guitar:1'],
+  'dorm:bed': [0, 3, 'water2:4 cupramen:4 ramen:3 rice:4 snack:4 beer:3 soju:2 kettle:2 burner:1 butane:1 pan:1 dumbbell:2 carrier:2 sneakers:3 slippers:4 pet:4 cereal:2 tuna:3 ham:2 protein:1 boardgame:2 multitap:3 box:3'],
+  'dorm:fridge': [1, 4, 'water5:6 milk:4 cola:4 ion:4 cancoffee:4 edrink:3 beer:3 kimchi:3 egg:2 kimbap:3 dosirak:2 chicken:3 apple:2 gyul:3 mandu:2 jelly:2 gochu:2'],
+  'dorm:shoe': [1, 3, 'sneakers:6 slippers:6 umbrella:5 socks:3 shopbag:3 broom:2'],
+  'laundry:washer': [0, 3, 'towel:6 hoodie:4 jeans:3 trpants:4 socks:6 coins:1 blanket:2'],
+  'laundry:lshelf': [2, 4, 'detergent:6 bleach:3 basket:5 hanger:5 rope:3 broom:3 mop:3 gloves:3 wipes:2'],
+  'lounge:counter': [2, 5, 'papercup:6 chopsticks:6 coffeemix:6 cupramen:4 ramen:2 rice:2 gim:3 opener:2 scissors:2 wipes:3 bread:2 cereal:2 lighter:1'],
+  'lounge:table': [0, 2, 'snack:4 pet:5 boardgame:2 novel:2 cancoffee:3 note:2 papercup:3 speaker:1'],
+  'lounge:fridge': [2, 6, 'water5:5 milk:4 cola:3 ion:3 kimchi:4 egg:3 dosirak:4 kimbap:3 chicken:2 apple:2 mandu:3 gochu:2 beer:1'],
+  'study:books': [2, 5, 'bookmath:4 bookcircuit:4 booktoeic:5 bookaid:2 cookbook:1 novel:3 note:3'],
+  'study:sdesk': [0, 3, 'pen:6 postit:4 earplug:4 cancoffee:3 edrink:3 stand:2 cable:3 note:4 powerbank:1 calc:2 choco:3'],
+  'corridor:trash': [1, 4, 'pet:8 shopbag:4 box:5 chopsticks:2'],
+};
+const HOME = {      // 우리 방의 기본 용품: 매 판 같다
+  fridge: 'water5 water5 water5 water5 milk cancoffee cancoffee',
+  bed0: 'cupramen cupramen cupramen cupramen cupramen cupramen rice rice rice tuna tuna snack snack',
+  bed1: 'slippers box', bed2: 'multitap',
+  desk0: 'painkiller band band sanitizer mask mask mask mask mask cutter tape powerbank cable',
+  desk1: 'pen note bookmath ebar ebar', desk2: 'pen postit scissors coldmed',
+  closet: 'hoodie padding towel towel ecobag umbrella', shoe: 'sneakers slippers umbrella',
+  bed3: 'box slippers', desk3: 'pen postit cable earbuds',
+};
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function strHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+/* ---------- 저장되는 상태 ---------- */
+const S = { seed: 0, scene: 'in', inv: [], conts: {}, doors: {}, x: 0, y: 0, wx: 0, wy: 0, min: 520, day: 0, hunger: 80, thirst: 75, fatigue: 90, hp: 100, inf: 0, infHold: 0, zf: {}, floor: 9, fl: {}, ev: {}, mute: false, mv: {}, notes: {}, log: [], seenF: { 9: 1 }, drops: [], deaths: 0, ch: { name: '학생', hair: 0, hc: 0, jk: 0, pt: 0, mj: 0, tr: [], rr: 3 } };
+const SAVE = 'hugang-save-v1', CARRY = 15;
+const has = t => !!(S.ch && S.ch.tr && S.ch.tr.indexOf(t) >= 0);
+const carry = () => CARRY + (has('gym') ? 5 : 0) - (has('weak') ? 3 : 0);
+function save() { S.x = pl.x; S.y = pl.y; S.min = gameMin; S.day = gameDay; try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) { /* 저장소를 못 쓰는 환경이면 이번 접속 동안만 유지 */ } }
+function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (d && d.seed) return d; } catch (e) { } return null; }
+const invWeight = () => S.inv.reduce((s, id) => s + ITEMS[id].w, 0);
+function lootOf(o) {
+  if (S.conts[o.id]) return S.conts[o.id];
+  let L = [];
+  if (o.home) L = HOME[o.home].split(' ');
+  else if (o.fix) L = FIXED[o.fix].slice();
+  else if (o.cont === 'fire') { L = ['ext']; if (mulberry(strHash(S.seed + o.id))() < 0.6) L.push('elight'); }
+  else {
+    const T = LOOT[o.room + ':' + o.cont] || LOOT['dorm:' + o.cont] || LOOT['*:' + o.cont];
+    if (T) {
+      const R = mulberry(strHash(S.seed + o.id)), E = T[2].split(' ').map(e => e.split(':')), tot = E.reduce((s, e) => s + +e[1], 0), rich = isB(S.floor) && bOf(S.floor).shut0, n = T[0] + Math.floor(R() * (T[1] - T[0] + 1)) + (rich ? 2 : 0);   // 셔터를 따고 들어간 가게는 아무도 안 털어서 물건이 많다
+      for (let k = 0; k < n; k++) { let r = R() * tot; for (const e of E) { r -= +e[1]; if (r <= 0) { L.push(e[0]); break; } } }
+      if (rich && R() < 0.3) L.push(RARE[(R() * RARE.length) | 0]);
+    }
+  }
+  L = L.flatMap(id => BUNDLE[id] ? Array(BUNDLE[id]).fill(id) : [id]);   // 탄은 한 묶음씩
+  if (o.note) L.push('n:' + o.note);                    // 이 자리에 놓인 기록
+  return S.conts[o.id] = L;
+}
+
+/* ---------- 실내: TIP 생활관 9층 ----------
+   한 칸이 1m. 층 구조는 실제 도면이 아니라 "가운데 복도 양쪽으로 호실"이라는 일반적인 기숙사 배치로 짠 것 */
+const FUR = {
+  bedh: { n: '침대', h: 0.5, c: '#d8d2c4', cont: 'bed', label: '침대 밑' }, bedf: { n: '침대', h: 0.5, c: '#d8d2c4' },
+  desk: { n: '책상', h: 0.75, c: '#b08a5f', cont: 'desk', label: '책상 서랍' },
+  closet: { n: '옷장', h: 1.9, c: '#c9b28f', cont: 'closet', label: '옷장' },
+  shoe: { n: '신발장', h: 0.9, c: '#a9a59c', cont: 'shoe', label: '신발장' },
+  fridge: { n: '냉장고', h: 0.9, c: '#e4e5e1', cont: 'fridge', label: '냉장고' },
+  washer: { n: '세탁기', h: 1.7, c: '#dfe2e4', cont: 'washer', label: '세탁기' },
+  lshelf: { n: '선반', h: 1.6, c: '#9aa0a6', cont: 'lshelf', label: '세탁실 선반' },
+  counter: { n: '수납장', h: 0.9, c: '#c8c2b4', cont: 'counter', label: '수납장' },
+  table: { n: '테이블', h: 0.72, c: '#cdbd9d', cont: 'table', label: '테이블 위' },
+  sofa: { n: '소파', h: 0.45, c: '#6f7f8c' },
+  water: { n: '정수기', h: 1.15, c: '#dfe3e6', act: '물 받기' },
+  vend: { n: '자판기', h: 1.9, c: '#a8452f', act: '살펴보기' },
+  books: { n: '책장', h: 1.9, c: '#8f7352', cont: 'books', label: '책장' },
+  sdesk: { n: '열람석', h: 1.15, c: '#b89a72', cont: 'sdesk', label: '열람석' },
+  fire: { n: '소화전', h: 1.3, c: '#b33a2e', cont: 'fire', label: '소화전함' },
+  trash: { n: '분리수거함', h: 0.85, c: '#6f8f7a', cont: 'trash', label: '분리수거함' },
+  elev: { n: '엘리베이터', h: 2.3, c: '#aab0b5', act: '버튼 누르기' },
+  stairs: { n: '계단', h: 0.5, c: '#b7b2a6', act: '아래층으로 내려가기' },
+  exit: { n: '현관', h: 2.1, c: '#8c9499', act: '현관으로 나가기' },
+  prop: { n: '', h: 1, c: '#8c9499' },
+};
+const IN = { w: 36, h: 16, t: null, room: null, o: null, list: [], doors: [], labels: [], drops: [] };
+const FLOORC = { mart: '#d2cfc4', hall: '#c4c6c2', plat: '#b3b6b8', soffice: '#b9b09a', mech: '#9aa0a2', pharm: '#d7dbd8', gasr: '#c9c5ba', police: '#b8bcc2', recep: '#c8bfae', vip: '#b7a58c', pantry: '#c8ccce', mess: '#cfc9b8', foodc: '#c6c2b6', art: '#6e5a5a', office: '#b9b09a', cvs: '#d6d3c8', parcel: '#b5b0a4', cafe: '#c9b79a', book: '#c2b8a3', health: '#cfd6d4', lobby: '#c9c5ba', bank: '#b9bcc0', gym: '#7f858c', golf: '#6f8f6a', gx: '#c4a77d', kara: '#5b5470', pp: '#8a97a0', garden: '#8f9a80', lab: '#b3b8bb', seminar: '#bfb7a6', startup: '#c7c0ae', admin: '#b9b5aa', rest: '#c9b99c', kitchen: '#c8ccce', dorm: '#cdbb9f', home: '#cdbb9f', corridor: '#b7bab5', core: '#b0b3ae', laundry: '#c3ccd0', lounge: '#d2c4a6', study: '#8f9aa3' };
+const BLANKET = ['#6f8fa8', '#a8736f', '#7d9a78', '#a89a6f', '#8a7da8', '#9a9ea3'];
+/* 층별 구성은 학교 생활관 안내의 층별 시설을 따른다:
+   7~17층 생활관(다목적실·세탁실·독서실), 6층 스포츠플라자(헬스·GX·실내골프·코인노래방·탁구장·옥상정원),
+   3~5층 엔지니어링하우스(기업연구소·창업교육센터·세미나실), 2층 행정(학생처 등)과 레스토랑,
+   1층 로비(안내데스크·사감실·건강지원실·편의점·카페·서점·택배보관실·세탁소·라운지). 방 배치와 크기는 지어낸 것이다. */
+const PLAN = {
+  dorm: [['dorm', 'dorm', 'dorm', 'core', 'dorm', 'dorm', 'dorm'], ['dorm', 'dorm', 'dorm', 'laundry', 'lounge', 'lounge', 'study']],
+  6: [['gym', 'gym', 'gym', 'core', 'golf', 'golf', 'gx'], ['kara', 'kara', 'pp', 'pp', 'garden', 'garden', 'garden']],
+  eh: [['lab', 'lab', 'seminar', 'core', 'lab', 'lab', 'lab'], ['lab', 'lab', 'startup', 'startup', 'seminar', 'lab', 'lab']],
+  2: [['admin', 'admin', 'admin', 'core', 'admin', 'study', 'study'], ['rest', 'rest', 'kitchen', 'admin', 'admin', 'admin', 'admin']],
+  1: [['cvs', 'cvs', 'cafe', 'core', 'book', 'parcel', 'laundry'], ['office', 'health', 'lobby', 'lobby', 'lobby', 'bank', 'lounge']],
+  18: [['pantry', 'vip', 'vip', 'core', 'garden', 'garden', 'garden'], ['recep', 'recep', 'recep', 'recep', 'recep', 'recep', 'recep']],
+  0: [['kitchen', 'kitchen', 'foodc', 'core', 'foodc', 'foodc', 'art'], ['mess', 'mess', 'mess', 'mess', 'art', 'art', 'art']],
+  /* 바깥 건물들. 세 번째 값은 쓰는 칸 수(복도 길이) */
+  st1: [['soffice', 'mech', 'core', 'none', 'none', 'none', 'none'], ['hall', 'hall', 'hall', 'hall', 'none', 'none', 'none'], 4],
+  st2: [['none', 'none', 'core', 'none', 'none', 'none', 'none'], ['plat', 'plat', 'plat', 'plat', 'plat', 'none', 'none'], 5],
+  cv: [['none', 'none', 'none', 'none', 'none', 'none', 'none'], ['cvs', 'cvs', 'none', 'none', 'none', 'none', 'none'], 2],
+  ph: [['none', 'none', 'none', 'none', 'none', 'none', 'none'], ['clinic>', 'clinic', 'none', 'none', 'none', 'none', 'none'], 2],
+  gs: [['none', 'none', 'none', 'none', 'none', 'none', 'none'], ['gasr', 'gasr', 'none', 'none', 'none', 'none', 'none'], 2],
+  pol: [['armory', 'none', 'none', 'none', 'none', 'none', 'none'], ['police', 'police', 'none', 'none', 'none', 'none', 'none'], 2],
+  mt: [['none', 'none', 'none', 'none', 'none', 'none', 'none'], ['mart', 'mart', 'mart', 'none', 'none', 'none', 'none'], 3],
+};
+const planOf = F => isB(F) ? bplan(F) : PLAN[typeof F === 'string' ? F : F >= 7 && F <= 17 ? 'dorm' : F >= 3 && F <= 5 ? 'eh' : F];
+const PLN = { st1: '정왕역 대합실', st2: '정왕역 승강장', cv: '편의점', ph: '의원', gs: '주유소', pol: '지구대', mt: '마트' };
+const out = F => typeof F === 'string';
+const fname = F => isB(F) ? bname(bOf(F)) + (blv(bOf(F)) > 1 ? ' ' + bFl(F) + '층' : '') : out(F) ? PLN[F] : F === 0 ? '지하 1층' : F + '층';
+let viaStairs = 0;
+const arrive = F => isB(F) ? (viaStairs ? [7.5, 3.6] : [2.8, 7.6]) : F === 'st1' ? (viaStairs ? [12.5, 3.6] : [8, 12.5]) : F === 'st2' ? [12.5, 3.6] : out(F) ? [2.8, 7.6] : [17.5, 3.6];
+const RNAME = { hall: '대합실', plat: '승강장', soffice: '역무실', mech: '기계실', pharm: '약국', mart: '마트', gasr: '주유소 사무실', police: '지구대', recep: '리셉션홀', vip: '귀빈실', pantry: '탕비실', mess: '학생식당', foodc: '푸드코트', art: '아트센터', laundry: '세탁실', lounge: '다목적실', study: '독서실', office: '사감실', parcel: '택배 보관실', cvs: '편의점', cafe: '카페', book: '서점', health: '건강지원실', lobby: '로비', bank: '은행', gym: '헬스클럽', golf: '실내골프연습장', gx: 'GX룸', kara: '코인노래방', pp: '탁구장', garden: '옥상정원', lab: '기업연구소', seminar: '세미나실', startup: '창업교육센터', admin: '사무실', rest: '레스토랑', kitchen: '주방', home: '912호 · 우리 방', dorm: '호실', corridor: '복도', core: '계단실' };
+const MERGE = { mart: 1, home: 1, hall: 1, plat: 1, pharm: 1, gasr: 1, police: 1, recep: 1, vip: 1, mess: 1, foodc: 1, art: 1, lounge: 1, gym: 1, golf: 1, kara: 1, pp: 1, garden: 1, startup: 1, rest: 1, cvs: 1, lobby: 1, study: 1 }, OPENR = { lobby: 1, garden: 1, recep: 1, mess: 1, hall: 1, plat: 1 };
+/* ---------- 모든 건물에 들어가기 ----------
+   지도에 있는 건물은 전부 들어갈 수 있다. 안은 실제 도면이 아니라 건물 종류(아파트·빌라·상가·공장·학교·교회)와 넓이로 만든다.
+   밖에서는 작게 보여도 안은 걸어 다닐 만하게 키운다(한 칸 5m, 건물마다 2~7칸). 층은 지도에 적힌 층수만큼 있다.
+   가게 업종은 지도에 찍힌 업종을 먼저 쓰고, 상호는 지어낸 것이다(실제 상호 자료가 없다). */
+const isB = F => typeof F === 'string' && F[0] === 'b' && F.charCodeAt(1) < 58;
+const bOf = F => M.blds[parseInt(F.slice(1))];
+const bFl = F => { const i = F.indexOf('_'); return i < 0 ? 1 : +F.slice(i + 1); };
+const blv = b => clamp(b.l || 1, 1, 25);
+const hr = (i, k) => hash2(i * 13 + k, i * 7 + k * 31);
+const tmpS = [], tmpN = [];
+const NMV = [['현대', '한양', '우성', '대림', '동아', '성원', '신일', '청구', '삼익', '미주', '그린', '대명', '경남', '한신', '동신', '서해'], ['빌라', '맨션', '하이츠', '주택', '빌', '타운']];
+const NMC = [['정왕', '시화', '오동', '다솜', '서해', '한라', '동원', '대성', '우리', '제일', '중앙', '신흥', '금강', '역전'], ['프라자', '빌딩', '상가', '타워', '메디칼', '스퀘어']];
+const NMI = [['대성', '한국', '동양', '삼화', '신광', '태양', '우진', '세종', '한일', '금성', '동방', '서진'], ['정밀', '산업', '테크', '금속', '기계', '전자', '화학', '엔지니어링']];
+function bname(b) {
+  if (b.n) return b.n; if (b._n) return b._n; const pk = (A, k) => A[(hr(b.i, k) * A.length) | 0];
+  return b._n = b.m === 'police' ? '파출소' : b.k === 'apt' ? '아파트' : b.k === 'villa' ? '빌라' : b.k === 'comm' ? '상가' : b.k === 'ind' ? '공장' : b.k === 'shed' ? '창고' : b.k === 'school' ? '학교' : b.k === 'univ' ? '대학 건물' : b.k === 'church' ? '교회' : '건물';
+}
+/* 업종: [방 종류, 간판 색, 상호 후보] */
+const SHOP = {
+  cvs: ['cvs', '#2f6fb5', ['24시 편의점', '다솜 편의점', '오동 편의점', '시화 편의점', '역전 편의점']],
+  rest: ['eat', '#b5482f', ['정왕 순대국', '엄마손 김밥', '산기대 닭갈비', '오동 삼겹살', '시화 짬뽕', '서해 칼국수', '옥구 감자탕', '다솜 분식', '군서 국밥', '봉우재 부대찌개', '할매 보쌈', '마라탕 한그릇', '역전 돈까스', '시화 치킨']],
+  cafe: ['cafe2', '#6b4a35', ['카페 다솜', '커피 볶는 집', '카페 오이도', '달달커피', '스터디카페 정왕']],
+  bar: ['bar', '#7a2f3a', ['역전 호프', '오동 포차', '정왕 꼬치구이', '시화 맥주창고', '산기대 막걸리']],
+  pc: ['pc', '#1f2a44', ['시화 PC방', '산기대 PC방', '제로 PC방']],
+  kara: ['kara2', '#a0326e', ['코인노래방 다솜', '별밤 노래연습장']],
+  hair: ['hair', '#b0607a', ['준 헤어', '정왕 미용실', '오동 이발관']],
+  hw: ['hw', '#c97a1e', ['정왕 철물', '시화 공구상사', '대성 철물건재']],
+  sport: ['sport', '#2f8f5b', ['시화 스포츠', '오동 체육사']],
+  stat: ['stat', '#c79a1e', ['다솜 문구', '산기대 문구·완구', '정왕 문방구']],
+  phone: ['phone', '#4a4f57', ['시화 텔레콤', '역전 휴대폰']],
+  bakery: ['bakery', '#a9733a', ['정왕 제과', '오동 베이커리']],
+  pharm: ['pharm', '#2f8f5b', ['다솜 약국', '정왕 약국', '역전 약국']],
+  clinic: ['clinic', '#3f7fae', ['정왕 내과의원', '다솜 정형외과', '시화 이비인후과', '오동 가정의학과']],
+  dental: ['clinic', '#3f7fae', ['오동 치과', '서울 치과의원']],
+  vet: ['clinic', '#3f7fae', ['정왕 동물병원']],
+  bank: ['bank', '#2a4d7a', ['시화 새마을금고', '정왕 신협']],
+  realty: ['realty', '#8a6f3a', ['정왕 공인중개사', '다솜 부동산']],
+  laundry: ['laundry', '#5aa0b8', ['코인빨래방', '정왕 세탁소']],
+  acad: ['acad', '#7a8f2f', ['시화 수학학원', '정왕 영어학원', '오동 태권도', '다솜 어린이집']],
+  bill: ['bill', '#2f6f4a', ['정왕 당구장', '300 당구클럽']],
+  gym: ['gym', '#b53a2f', ['시화 헬스', '정왕 휘트니스']],
+  mart: ['mart', '#c23b2e', ['정왕 식자재마트', '오동 할인마트', '다솜 슈퍼']],
+  office: ['office2', '#5d6670', ['사무실', '세무회계 사무소', '보험 대리점', '인력 사무소']],
+};
+const REAL = {"715":[null,"hotel",[["hotel","서울투어리스트호텔"]]],"144":["로얄퍼스트빌2",null,[]],"774":[null,null,[["bank","IBK기업은행"],["clinic","시화한방병원"]]],"808":[null,null,[["garage","현대자동차"]]],"787":[null,null,[["rest","로산진"]]],"801":[null,"hotel",[["rest","신마포갈매기"],["bar","트랩"],["hotel","비앤비호텔"]]],"671":[null,null,[["rest","814바베큐"]]],"669":[null,null,[["bank","KDB산업은행"]]],"733":[null,null,[["cinema","메가박스"],["bank","KB국민은행"],["cafe","배스킨라빈스"],["ffood","맥도날드"],["pharm","시화마트약국"],["ffood","롯데리아"],["clinic","제일365소아청소년과의원"]]],"734":[null,null,[["bank","우리은행"],["clinic","조은내과의원"]]],"739":[null,null,[["rest","돌깨마을맷돌순두부"]]],"765":[null,null,[["cosme","올리브영"]]],"769":[null,null,[["cafe","스타벅스"]]],"807":[null,null,[["clinic","시흥한방병원"]]],"757":["상록프라자",null,[["ffood","써브웨이"]]],"755":[null,null,[["bakery","파리바게뜨"]]],"771":[null,null,[["cafe","투썸플레이스"],["rest","육회바른연어"]]],"783":[null,"hotel",[["hotel","서울투어리스트호텔"],["rest","타슈켄트"],["rest","소담"]]],"781":[null,null,[["rest","참나무누룽닭 시흥본점"],["rest","남한산성왕갈비"]]],"796":[null,null,[["cvs","GS25"]]],"756":[null,null,[["bank","NH농협은행"],["cvs","CU"]]],"804":[null,null,[["garage","한국타이어"]]],"735":[null,null,[["elec","LG전자베스트샵"],["cafe","던킨"],["ffood","노모어피자"]]],"743":[null,null,[["bar","일일수작"]]],"738":["우성프라자",null,[]],"776":[null,null,[["bar","역전할머니맥주"]]],"747":["진명프라자",null,[]],"748":[null,null,[["cafe","커피베이"]]],"778":[null,null,[["cafe","설빙"]]],"786":[null,"hotel",[["hotel","호텔 엘리시움"],["hotel","레브호텔"]]],"785":[null,null,[["rest","도시어부"]]],"805":[null,"hotel",[["hotel","호텔자자"],["hotel","세븐헤르츠"]]],"809":[null,null,[["pharm","메가파크약국"]]],"810":[null,null,[["garage","피트인"]]],"737":[null,null,[["rest","본죽&비빔밥cafe"]]],"753":[null,null,[["ffood","맘스터치"],["acad","풀잎문화센터"]]],"766":[null,null,[["cafe","컴포즈커피"],["cafe","메가MGC커피"]]],"768":[null,null,[["cafe","빽다방"],["ffood","버거킹"]]],"751":[null,null,[["ffood","KFC"]]],"741":[null,null,[["acad","아이인실용음악학원"]]],"749":[null,null,[["cvs","GS25"]]],"754":[null,null,[["gym","킥복싱무에타이 정우관"]]],"732":[null,null,[["clinic","정왕보건지소"],["public","시흥세무서"]]],"794":[null,null,[["rest","편편집"]]],"790":[null,null,[["rest","명륜진사갈비"]]],"489":[null,null,[["garage","타이어365"]]],"458":[null,null,[["mart","하나유통"]]],"728":["리치빌딩",null,[["acad","청년스테이션"],["rest","대박 낭만닭발"]]],"729":[null,null,[["garage","시흥덴트문콕복원"]]],"1336":["월드프라자",null,[]],"1337":[null,null,[["cinema","롯데시네마"]]],"3945":[null,null,[["rest","역전한우곱창"]]],"1376":[null,null,[["cvs","세븐일레븐"]]],"1349":[null,null,[["cvs","CU"]]],"1299":[null,null,[["rest","송림복장어"]]],"1339":[null,null,[["mart","플러스마트 시흥군서점"]]],"3369":[null,null,[["cvs","GS25"]]],"1289":[null,null,[["public","시흥시육아종합지원센터"]]],"3672":[null,null,[["cvs","이마트24"]]],"3843":[null,null,[["rest","고향참우마을"]]],"3836":[null,null,[["cvs","GS25"]]],"4222":[null,null,[["cvs","세븐일레븐"]]],"3831":[null,null,[["mart","하모니마트"]]],"3555":[null,null,[["daiso","다이소"]]],"3819":[null,null,[["bar","팔도실비집 정왕역점"]]],"3944":[null,null,[["rest","생고기마을 정왕점"]]],"4137":[null,null,[["cvs","GS25"]]],"3607":["역전프라자",null,[]],"3651":[null,null,[["rest","살살녹소"]]],"3575":[null,null,[["cvs","이마트24"]]],"3682":[null,null,[["cvs","GS25"]]],"3576":[null,null,[["cvs","GS25"]]],"3573":[null,null,[["cafe","카페그리닝"]]],"3586":[null,null,[["rest","찐꼬꼬"]]],"3564":["낙원원룸",null,[]],"3556":[null,null,[["rest","초원양꼬치"]]],"3559":[null,null,[["cvs","세븐일레븐"]]],"3615":[null,null,[["garage","정왕타이어"]]],"3667":[null,null,[["rest","명품달인김밥"]]],"822":[null,null,[["mart","한마음식자재클럽"]]],"3307":[null,null,[["mart","대림할인마트"]]],"3323":[null,null,[["cvs","CU"]]],"3361":[null,null,[["mart","킹콩해피하우스"]]],"3375":[null,null,[["rest","김밥나라"]]],"3363":[null,null,[["mart","방배마트"]]],"3416":["경기타운",null,[]],"3451":[null,null,[["mart","동풍중국식품"]]],"3460":[null,null,[["cvs","세븐일레븐"]]],"3115":[null,null,[["cvs","이마트24"]]],"3431":[null,null,[["rest","옥황궁 훠궈"]]],"1948":[null,null,[["cvs","세븐일레븐"]]],"3137":[null,null,[["cvs","세븐일레븐"]]],"2933":[null,null,[["ffood","도미노피자"]]],"2004":[null,null,[["bank","NH농협은행"]]],"562":[null,null,[["cvs","세븐일레븐"]]],"2931":[null,null,[["rest","더밥상 시흥점"]]],"3283":[null,null,[["garage","기아오토큐"],["cvs","세븐일레븐"]]],"2955":[null,null,[["rest","육식사관학교"]]],"2953":[null,null,[["mart","서가네마트"]]],"2958":[null,null,[["cvs","GS25"]]],"3277":[null,null,[["cvs","GS25"]]],"153":[null,null,[["pharm","동의세란약국"]]],"2768":[null,null,[["mart","굿하이피할인마트"]]],"2776":[null,null,[["cvs","CU"]]],"3455":[null,null,[["rest","고래국밥1980"]]],"1288":[null,"fire",[["public","시흥창업센터"],["fire","시흥119구조대"]]],"1290":[null,null,[["gym","시흥어울림국민체육센터"]]],"726":[null,null,[["public","시흥장애인종합복지관"]]],"727":[null,null,[["public","정왕종합사회복지관"]]],"730":[null,null,[["cvs","CU"]]],"3155":[null,null,[["cafe","이디야커피"]]],"3641":[null,null,[["mart","한마음식자재클럽"]]],"3635":[null,null,[["garage","시흥배운중고타이어"]]],"134":[null,null,[["ffood","피자스쿨"]]]};
+const GAS = [["GS칼텍스",1854,2083],["S-OIL",2089,2156],["S-OIL",1719,1189],["GS칼텍스",1695,1442]];
+/* REAL: 사용자가 준 지도 캡처에서 읽은 실제 상호를 건물에 맞춘 것. {건물 번호: [건물 이름, 건물 성격, [[업종, 상호]...]]}. 위치는 캡처의 축척과 기준점으로 계산해서 20~40m쯤 어긋날 수 있다. */
+Object.assign(SHOP, {
+  ffood: ['ffood', '#c23b2e', ['햄버거 가게']], cinema: ['cinema', '#3b3440', ['영화관']], hotel: ['hotel', '#4a4f6b', ['모텔']], garage: ['garage', '#3a5f8a', ['카센터']],
+  daiso: ['daiso', '#c23b2e', ['생활용품점']], cosme: ['cosme', '#6f8f3a', ['화장품 가게']], elec: ['elec', '#8a2f4a', ['가전 매장']], public: ['office2', '#5d6670', ['사무실']],
+  library: ['library', '#6b4a35', ['도서관']], fire: ['firest', '#b5332a', ['소방서']],
+});
+const SHW = { cinema: 3, daiso: 3, mart: 3, fire: 3, kara: 1, hair: 1, realty: 1, phone: 1, bakery: 1, public: 1, office: 1, acad: 1, gym: 1 };
+/* 방: [이름, 바닥 색, 바닥 무늬(1 마루 2 타일 3 콘크리트 4 카펫), 가구 배치]. 배치는 "가구@칸,줄", ?는 있을 수도 없을 수도.
+   줄 0이 안쪽 벽, 줄 4가 문 쪽. 문은 칸 1에 있으니 (1,4)는 비운다. 방이 좁으면 넘치는 가구는 빠진다. */
+const ROOMS = {
+  unit: ['원룸', '#c9b592', 1, 'bedh@0,0 bedf@0,1 closet@3,0 tv@2,0 ?desk@3,2 sink@3,4 fridge@3,3 ?dtable@0,3 ?shoe@0,4 ?plant@2,2'],
+  unitb: ['집', '#c9b592', 1, 'bedh@0,0 bedf@0,1 closet@2,0 closet@3,0 tv@4,0 sofa@4,2 sofa@5,2 dtable@6,3 chair@7,3 sink@8,0 stove@7,0 fridge@8,2 washer@6,0 shoe@0,4 ?desk@5,0 ?plant@3,3 ?books@8,4'],
+  guard: ['경비실', '#b9b09a', 2, 'desk@0,0 tv@2,0 closet@3,0 sofa@3,3 ?water@0,3'],
+  lobbyapt: ['현관', '#c4c6c2', 2, 'mailbox@0,0 mailbox@1,0 mailbox@2,0 plant@4,0 sofa@6,0 sofa@7,0 trash@0,3 ?vend@8,3'],
+  cvs: ['편의점', '#d9dcd6', 2, 'fridge@0,0 fridge@1,0 fridge@2,0 freezer@3,0 gond@0,2 gond@2,2 gond@3,2 register@3,4 gond@5,0 gond@6,0 gond@5,2 gond@6,2 counter@8,0 counter@8,1 dtable@8,3 ?vend@8,4'],
+  eat: ['식당', '#cfc6b4', 2, 'dtable@0,0 chair@1,0 dtable@0,2 chair@1,2 dtable@3,0 chair@4,0 dtable@3,2 chair@4,2 register@6,3 sink@8,0 stove@7,0 fridge@8,2 fridge@8,3 ?water@5,0 ?tv@6,0'],
+  cafe2: ['카페', '#b99a78', 1, 'register@6,2 showcase@7,2 sink@8,0 fridge@7,0 dtable@0,0 chair@1,0 dtable@0,2 chair@1,2 sofa@3,0 sofa@4,0 dtable@3,2 chair@4,2 plant@5,0 ?books@0,4'],
+  bar: ['술집', '#8f7a66', 1, 'dtable@0,0 chair@1,0 dtable@0,2 chair@1,2 dtable@3,0 chair@4,0 dtable@3,2 chair@4,2 register@6,3 fridge@8,0 fridge@8,2 sink@6,0 tv@5,0 ?freezer@8,4'],
+  pc: ['PC방', '#4a4f5c', 4, 'pcdesk@0,0 pcdesk@1,0 pcdesk@2,0 pcdesk@3,0 pcdesk@4,0 pcdesk@5,0 pcdesk@0,2 pcdesk@2,2 pcdesk@3,2 pcdesk@4,2 pcdesk@5,2 register@7,3 fridge@8,0 vend@8,2 gond@7,0'],
+  kara2: ['노래방', '#5a4a5c', 4, 'tv@1,0 sofa@0,2 sofa@0,3 sofa@3,2 table@2,2 ?vend@3,4'],
+  hair: ['미용실', '#d6cfc4', 2, 'mirror@0,0 mirror@1,0 mirror@2,0 barber@0,2 barber@2,2 sink@3,0 sofa@3,3 register@3,4'],
+  hw: ['철물점', '#a8a59c', 3, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@0,2 gond@3,2 gond@4,2 bench@5,0 rack@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
+  sport: ['스포츠용품점', '#c4c9c2', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@4,0 showcase@6,0 locker@8,0 locker@8,1 gond@0,2 gond@3,2 gond@4,2 register@6,3 ?plant@8,4'],
+  stat: ['문구점', '#d4cdb8', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@0,2 gond@3,2 gond@4,2 showcase@5,0 books@7,0 books@8,0 register@6,3 ?freezer@8,3'],
+  phone: ['휴대폰 매장', '#d9dcd6', 2, 'showcase@0,0 showcase@1,0 showcase@2,0 register@3,2 sofa@0,3 ?plant@3,0'],
+  bakery: ['빵집', '#d8c7a8', 2, 'showcase@0,0 showcase@1,0 showcase@2,0 sink@3,0 register@3,2 ?dtable@0,3'],
+  clinic: ['의원', '#d7dbd8', 2, 'sofa@0,0 sofa@1,0 sofa@2,0 plant@3,0 register@3,2 hbed@5,0 medcab@6,0 medcab@7,0 hbed@8,0 desk@8,2 chair@7,2 ?water@0,3 ?tv@5,3'],
+  pharm: ['약국', '#d7dbd8', 2, 'medcab@0,0 medcab@1,0 medcab@2,0 medcab@3,0 gond@0,2 gond@3,2 register@5,2 medcab@6,0 medcab@7,0 sofa@8,3 ?plant@8,0 ?water@8,4'],
+  realty: ['부동산', '#cfc6b4', 2, 'desk@0,0 desk@2,0 chair@0,1 books@3,0 sofa@3,2 sofa@3,3 ?plant@0,3'],
+  acad: ['학원', '#c9c2ae', 2, 'board@1,0 board@2,0 sdsk@0,1 sdsk@3,1 sdsk@0,2 sdsk@3,2 sdsk@0,3 sdsk@3,3 ?books@3,4'],
+  class: ['교실', '#c9b592', 1, 'locker@0,0 board@3,0 board@4,0 board@5,0 desk@7,0 sdsk@0,1 sdsk@2,1 sdsk@4,1 sdsk@6,1 sdsk@8,1 sdsk@0,2 sdsk@2,2 sdsk@4,2 sdsk@6,2 sdsk@8,2 sdsk@0,3 sdsk@2,3 sdsk@4,3 sdsk@6,3 sdsk@8,3'],
+  lecture: ['강의실', '#bfb7a2', 2, 'board@3,0 board@4,0 board@5,0 desk@7,0 sdsk@0,1 sdsk@2,1 sdsk@4,1 sdsk@6,1 sdsk@8,1 sdsk@0,2 sdsk@2,2 sdsk@4,2 sdsk@6,2 sdsk@8,2 sdsk@0,3 sdsk@2,3 sdsk@4,3 sdsk@6,3 sdsk@8,3'],
+  teach: ['교무실', '#c2bca8', 2, 'desk@0,0 desk@1,0 desk@3,0 desk@4,0 desk@6,0 desk@7,0 desk@0,2 desk@3,2 desk@4,2 books@8,0 books@8,2 water@8,4 sofa@6,3'],
+  labu: ['실습실', '#a9aca6', 3, 'bench@0,0 bench@1,0 bench@3,0 bench@4,0 machine@6,0 machine@8,0 bench@0,2 bench@3,2 bench@4,2 locker@8,2 locker@8,3 rack@6,3'],
+  cafeteria: ['식당', '#cfc9bb', 2, 'dtable@0,0 dtable@1,0 dtable@3,0 dtable@4,0 dtable@0,2 dtable@3,2 dtable@4,2 sink@8,0 stove@7,0 fridge@8,2 fridge@8,3 register@6,3 water@5,0'],
+  factory: ['작업장', '#9a9d98', 3, 'machine@0,0 machine@2,0 machine@4,0 machine@6,0 machine@8,0 machine@10,0 bench@12,0 bench@13,0 machine@0,2 machine@3,2 machine@6,2 machine@9,2 pallet@12,2 pallet@13,2 pallet@13,4 locker@0,4'],
+  ware: ['창고', '#a3a099', 3, 'rack@0,0 rack@1,0 rack@2,0 rack@3,0 rack@5,0 rack@6,0 rack@7,0 rack@8,0 pallet@0,2 pallet@3,2 pallet@4,2 pallet@6,2 pallet@8,2 pallet@8,4 ?bench@0,4'],
+  lockerr: ['탈의실', '#b3b6b8', 2, 'locker@0,0 locker@1,0 locker@2,0 locker@3,0 locker@3,2 locker@3,3 sofa@0,2'],
+  office2: ['사무실', '#b7b2a6', 4, 'desk@0,0 desk@1,0 desk@3,0 chair@2,0 books@3,3 ?plant@0,4 ?water@3,4 ?pcdesk@3,2'],
+  chapel: ['예배당', '#b89a78', 1, 'pulpit@6,0 plant@4,0 plant@9,0 pew@2,1 pew@3,1 pew@4,1 pew@5,1 pew@8,1 pew@9,1 pew@10,1 pew@11,1 pew@2,2 pew@3,2 pew@4,2 pew@5,2 pew@8,2 pew@9,2 pew@10,2 pew@11,2 pew@2,3 pew@3,3 pew@4,3 pew@5,3 pew@8,3 pew@9,3 pew@10,3 pew@11,3 books@13,0'],
+  bill: ['당구장', '#4f6b5a', 4, 'pool@1,1 pool@2,1 pool@5,1 pool@6,1 register@8,3 fridge@8,0 sofa@0,3 sofa@4,3'],
+  ffood: ['패스트푸드점', '#d8cfc0', 2, 'fcounter@5,0 fcounter@6,0 fcounter@7,0 stove@8,0 fridge@8,2 dtable@0,0 chair@1,0 dtable@0,2 chair@1,2 dtable@3,1 chair@4,1 dtable@3,3 chair@4,3 trash@6,4 ?kiosk@5,3'],
+  cinema: ['영화관', '#3b3440', 4, 'register@0,1 register@1,1 popcorn@3,0 popcorn@4,0 fridge@5,0 sofa@0,3 vend@6,0 cscreen@9,0 cscreen@10,0 cscreen@11,0 cscreen@12,0 cseat@9,2 cseat@10,2 cseat@11,2 cseat@12,2 cseat@9,3 cseat@10,3 cseat@11,3 cseat@12,3 cseat@9,4 cseat@10,4 cseat@11,4 cseat@12,4'],
+  hotel: ['프런트', '#b89a78', 4, 'register@2,1 plant@0,0 sofa@0,2 sofa@0,3 vend@3,0 bedh@5,0 bedf@5,1 tv@6,0 bedh@8,0 bedf@8,1 closet@8,3 fridge@8,4 ?table@6,3'],
+  hroom: ['객실', '#b89a78', 4, 'bedh@0,0 bedf@0,1 tv@2,0 fridge@3,0 closet@3,2 sofa@3,3 ?table@0,3'],
+  garage: ['정비소', '#9a9d98', 3, 'tires@0,0 tires@1,0 tires@0,2 lift@3,1 lift@4,1 toolbox@6,0 bench@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
+  daiso: ['생활용품점', '#e4e1d8', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@5,0 gond@6,0 gond@7,0 gond@8,0 gond@10,0 gond@11,0 gond@12,0 gond@13,0 gond@0,2 gond@3,2 gond@4,2 gond@6,2 gond@7,2 gond@9,2 gond@10,2 gond@12,2 gond@13,2 register@3,4 register@4,4'],
+  cosme: ['화장품 가게', '#e9e2da', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 showcase@5,0 showcase@6,0 medcab@8,0 gond@0,2 gond@3,2 gond@4,2 register@7,3 ?plant@8,4'],
+  elec: ['가전 매장', '#d9dcd6', 2, 'tv@0,0 tv@1,0 tv@2,0 fridge@4,0 fridge@5,0 washer@6,0 washer@7,0 showcase@0,2 showcase@3,2 pcdesk@4,2 register@7,3'],
+  library: ['자료실', '#b89a78', 1, 'books@0,0 books@1,0 books@2,0 books@3,0 books@5,0 books@6,0 books@7,0 books@8,0 books@0,2 books@3,2 books@4,2 dtable@6,2 chair@7,2 dtable@6,3 register@8,3'],
+  firest: ['차고와 장비실', '#9a9d98', 3, 'locker@0,0 locker@1,0 locker@2,0 locker@3,0 rack@5,0 rack@6,0 bench@8,0 fire@9,0 fire@10,0 locker@12,0 locker@13,0 pallet@13,3 sofa@0,3 table@3,2'],
+  ward: ['병실', '#d7dbd8', 2, 'hbed@0,0 hbed@2,0 hbed@0,2 medcab@3,0 chair@3,2 ?tv@3,4'],
+  armory: ['무기고', '#8f9499', 3, 'gunsafe@0,0 locker@2,0 locker@3,0 bench@3,2'],
+};
+/* 새 가구: 상자 여러 개로 그린다. [x0,y0,x1,y1, 바닥 높이, 높이, 색]. 안쪽 벽이 y0 쪽 */
+Object.assign(FUR, {
+  tv: { n: 'TV', h: 1.1, cont: 'tvst', label: 'TV장 서랍', parts: [[.05, .08, .95, .5, 0, .45, '#7a6a55'], [.12, .16, .88, .26, .45, .6, '#1c1e22']] },
+  dtable: { n: '식탁', h: .75, cont: 'table', label: '식탁 위', parts: [[.12, .12, .22, .22, 0, .62, '#8a6b45'], [.78, .78, .88, .88, 0, .62, '#8a6b45'], [.05, .05, .95, .95, .62, .1, '#b99667']] },
+  chair: { n: '의자', h: .9, parts: [[.2, .2, .8, .8, 0, .45, '#8a7a66'], [.2, .2, .8, .32, .45, .45, '#7a6a58']] },
+  sink: { n: '싱크대', h: .9, cont: 'sink', label: '싱크대 서랍', parts: [[.02, .08, .98, .7, 0, .85, '#d9d6cf'], [.25, .2, .75, .55, .85, .04, '#9aa3a8'], [.02, .08, .98, .28, 1.4, .55, '#cfc9bd']] },
+  stove: { n: '가스레인지', h: .9, cont: 'stove', label: '가스레인지 아래', parts: [[.05, .08, .95, .7, 0, .85, '#c9c6bf'], [.15, .2, .45, .5, .85, .05, '#2b2d31'], [.55, .2, .85, .5, .85, .05, '#2b2d31']] },
+  gond: { n: '진열대', h: 1.4, cont: 'gond', label: '진열대', parts: [[.12, .02, .88, .98, 0, 1.4, '#e6e3da'], [.05, .02, .95, .98, .35, .06, '#c94f3d'], [.05, .02, .95, .98, .8, .06, '#3d7fc9'], [.05, .02, .95, .98, 1.2, .06, '#d9b13b']] },
+  register: { n: '계산대', h: 1.0, cont: 'register', label: '계산대', parts: [[.02, .15, .98, .85, 0, .9, '#c8c2b4'], [.55, .3, .85, .6, .9, .3, '#2b2d31'], [.15, .35, .4, .6, .9, .12, '#8c9499']] },
+  showcase: { n: '유리 진열장', h: 1.0, cont: 'showcase', label: '유리 진열장', parts: [[.04, .1, .96, .9, 0, .45, '#b8b2a4'], [.06, .12, .94, .88, .45, .5, '#bfe0e6']] },
+  pcdesk: { n: 'PC 자리', h: 1.2, cont: 'pcdesk', label: 'PC 자리', parts: [[.02, .08, .98, .65, 0, .72, '#3a3d44'], [.25, .14, .75, .22, .72, .45, '#15171a'], [.8, .3, .95, .55, .72, .4, '#22252b'], [.3, .72, .7, .98, 0, .5, '#b5482f']] },
+  board: { n: '칠판', h: 1.9, parts: [[0, .02, 1, .1, .8, 1.0, '#2f5d4a']] },
+  sdsk: { n: '책걸상', h: .75, cont: 'schooldesk', label: '책상 서랍', parts: [[.15, .1, .85, .55, 0, .7, '#c9a56f'], [.3, .65, .7, .95, 0, .42, '#7a8a99']] },
+  locker: { n: '사물함', h: 1.8, cont: 'locker', label: '사물함', parts: [[.05, .08, .95, .6, 0, 1.8, '#8ea3b5'], [.05, .08, .95, .62, .88, .04, '#6f8496']] },
+  machine: { n: '공작기계', h: 1.6, cont: 'machine', label: '기계 공구함', parts: [[.05, .1, .95, .9, 0, .9, '#4f6b5a'], [.15, .2, .6, .8, .9, .7, '#3f5648'], [.65, .3, .9, .7, .9, .3, '#c9b13b']] },
+  pallet: { n: '팔레트', h: 1.1, cont: 'pallet', label: '팔레트 상자', parts: [[.02, .02, .98, .98, 0, .14, '#a88a5a'], [.08, .08, .92, .92, .14, .5, '#c4a574'], [.15, .15, .6, .6, .64, .4, '#b8996a']] },
+  rack: { n: '적재 랙', h: 2.2, cont: 'rack', label: '적재 랙', parts: [[.05, .08, .95, .6, 0, .08, '#3d6fb0'], [.08, .12, .92, .55, .08, .5, '#c4a574'], [.05, .08, .95, .6, .9, .08, '#3d6fb0'], [.08, .12, .6, .55, .98, .5, '#b8996a'], [.05, .08, .95, .6, 1.7, .08, '#3d6fb0']] },
+  bench: { n: '작업대', h: .9, cont: 'bench', label: '작업대 서랍', parts: [[.02, .08, .98, .8, 0, .85, '#6b5a45'], [.1, .2, .4, .4, .85, .15, '#b5482f'], [.6, .3, .9, .6, .85, .08, '#8c9499']] },
+  hbed: { n: '진료 침대', h: .7, cont: 'hbed', label: '침대 옆 서랍', parts: [[.08, .02, .2, .14, 0, .35, '#9aa3a8'], [.8, .86, .92, .98, 0, .35, '#9aa3a8'], [.05, 0, .95, 1, .35, .12, '#e6eaec'], [.1, .02, .9, .25, .47, .1, '#bcd3e0']] },
+  medcab: { n: '약품장', h: 1.8, cont: 'med', label: '약품장', parts: [[.05, .08, .95, .5, 0, 1.8, '#eef0ee'], [.1, .46, .9, .52, 1.0, .6, '#bfe0e6']] },
+  pew: { n: '장의자', h: .9, parts: [[0, .3, 1, .75, 0, .42, '#8a6b45'], [0, .3, 1, .4, .42, .45, '#7a5d3b']] },
+  pulpit: { n: '강대상', h: 1.2, cont: 'desk', label: '강대상 서랍', parts: [[.2, .2, .8, .7, 0, 1.1, '#6b4a35'], [.15, .15, .85, .75, 1.1, .06, '#8a6b45']] },
+  barber: { n: '미용 의자', h: 1.1, parts: [[.45, .5, .55, .6, 0, .2, '#9aa3a8'], [.25, .3, .75, .8, .2, .35, '#2b2d31'], [.25, .3, .75, .42, .55, .5, '#2b2d31']] },
+  mirror: { n: '거울 선반', h: 1.8, cont: 'mirror', label: '거울 아래 선반', parts: [[.02, .02, .98, .3, 0, .8, '#d9d6cf'], [.05, .02, .95, .08, .8, .9, '#bfe0e6']] },
+  pool: { n: '당구대', h: .85, cont: 'pool', label: '당구대 밑', parts: [[.02, .02, .98, .98, .3, .5, '#6b4a35'], [.08, .08, .92, .92, .8, .03, '#2f7f52']] },
+  mailbox: { n: '우편함', h: 1.5, cont: 'mail', label: '우편함', parts: [[.02, .05, .98, .3, .5, 1.0, '#9aa3a8'], [.02, .05, .98, .32, .95, .04, '#6f777d']] },
+  plant: { n: '화분', h: 1.2, parts: [[.3, .3, .7, .7, 0, .35, '#a8684a'], [.18, .18, .82, .82, .35, .8, '#4f7f52']] },
+  freezer: { n: '냉동고', h: .9, cont: 'freezer', label: '냉동고', parts: [[.02, .1, .98, .9, 0, .8, '#e8ecee'], [.06, .14, .94, .86, .8, .06, '#9fc4dc']] },
+  gunsafe: { n: '총기 보관함', h: 1.7, cont: 'closet', label: '총기 보관함', fix: 'gun', parts: [[.05, .08, .95, .55, 0, 1.7, '#3f4a45'], [.4, .53, .6, .57, .8, .2, '#c9b13b']] },
+});
+Object.assign(FUR, {
+  pallet: { n: '나무 상자', h: 1.4, cont: 'pallet', label: '나무 상자', parts: [[.02, .02, .98, .98, 0, .12, '#a88a5a'], [.06, .06, .94, .94, .12, .75, '#8a5f3a', 's'], [.15, .12, .7, .66, .87, .55, '#7d5534', 's']] },
+  rack: { n: '철제 선반', h: 2.0, cont: 'rack', label: '철제 선반', parts: [[.05, .08, .95, .6, 0, .06, '#3a3f46'], [.1, .14, .5, .54, .06, .4, '#c4a574'], [.55, .14, .9, .54, .06, .3, '#b5482f'], [.05, .08, .95, .6, .75, .06, '#3a3f46'], [.12, .14, .6, .54, .81, .38, '#b8996a'], [.66, .16, .9, .5, .81, .25, '#e8e4da'], [.05, .08, .95, .6, 1.45, .06, '#3a3f46'], [.2, .14, .8, .54, 1.51, .35, '#c4a574'], [.05, .08, .1, .13, 0, 2.0, '#2b2f35'], [.9, .55, .95, .6, 0, 2.0, '#2b2f35']] },
+  fcounter: { n: '주문 카운터', h: 1.0, cont: 'register', label: '주문 카운터', parts: [[0, .02, 1, .1, 1.5, .7, '#b5482f'], [.02, .3, .98, .85, 0, .95, '#d9d2c2', 'd'], [.3, .45, .6, .7, .95, .3, '#2b2d31']] },
+  kiosk: { n: '키오스크', h: 1.5, parts: [[.3, .3, .7, .6, 0, 1.0, '#3a3d44'], [.25, .28, .75, .62, 1.0, .5, '#1c1e22', 'g']] },
+  popcorn: { n: '매점 진열대', h: 1.3, cont: 'showcase', label: '매점 진열대', parts: [[.04, .1, .96, .9, 0, .7, '#b5482f', 'd'], [.1, .15, .9, .85, .7, .55, '#f3e2a0', 'g']] },
+  cseat: { n: '객석', h: 1.0, parts: [[.08, .25, .92, .8, 0, .4, '#7a2f3a'], [.08, .7, .92, .85, .4, .5, '#6b2833']] },
+  cscreen: { n: '스크린', h: 2.4, parts: [[0, .02, 1, .1, .5, 1.9, '#e9eef0']] },
+  tires: { n: '타이어 더미', h: 1.0, parts: [[.1, .1, .9, .9, 0, .25, '#1f2124'], [.12, .12, .88, .88, .25, .25, '#2a2c30'], [.14, .14, .86, .86, .5, .25, '#1f2124'], [.16, .16, .84, .84, .75, .25, '#2a2c30']] },
+  lift: { n: '리프트에 올린 차', h: 1.8, parts: [[.05, .1, .15, .2, 0, 1.6, '#3d6fb0'], [0, .15, 1, .85, .9, .45, '#c9ccd0'], [.1, .2, .9, .8, 1.35, .35, '#9fb4c4', 'g'], [.85, .8, .95, .9, 0, 1.6, '#3d6fb0']] },
+  toolbox: { n: '공구함', h: 1.0, cont: 'bench', label: '공구함', parts: [[.1, .15, .9, .75, 0, .95, '#b5332a', 'd'], [.1, .15, .9, .75, .95, .05, '#8a2720']] },
+});
+const OLDP = {
+  bedh: [[.04, 0, .96, .08, 0, .85, '#7a6650'], [.04, 0, .96, 1, 0, .3, '#8f7a5f'], [.07, .06, .93, 1, .3, .16, '#e9e6dc'], [.2, .12, .8, .45, .46, .1, '#f4f2ea'], [.07, .58, .93, 1, .46, .06, 'BL']],
+  bedf: [[.04, 0, .96, 1, 0, .3, '#8f7a5f'], [.07, 0, .93, .94, .3, .16, '#e9e6dc'], [.07, 0, .93, .92, .46, .06, 'BL'], [.04, .94, .96, 1, 0, .5, '#7a6650']],
+  desk: [[.07, .12, .14, .2, 0, .68, '#8a6b45'], [.6, .12, .93, .72, 0, .68, '#9a7850', 'd'], [.05, .1, .95, .75, .68, .06, '#b08a5f'], [.14, .22, .42, .5, .74, .07, '#3d6fb0'], [.18, .25, .4, .47, .81, .05, '#e8e4da'], [.72, .18, .84, .3, .74, .32, '#2b2d31']],
+  sdesk: [[.08, .6, .14, .8, 0, .66, '#8a6b45'], [.86, .6, .92, .8, 0, .66, '#8a6b45'], [.05, .08, .95, .14, 0, 1.15, '#a88a62'], [.05, .1, .95, .8, .66, .06, '#b89a72'], [.05, .1, .11, .8, .72, .43, '#a88a62'], [.89, .1, .95, .8, .72, .43, '#a88a62']],
+  closet: [[.05, .08, .95, .6, 0, 1.9, '#c9b28f', 'h']],
+  shoe: [[.05, .1, .95, .5, 0, .9, '#a9a59c', 'd'], [.15, .16, .4, .4, .9, .09, '#3a3d44'], [.55, .16, .8, .4, .9, .07, '#b5482f']],
+  washer: [[.06, .1, .94, .85, 0, .85, '#dfe2e4', 'w'], [.06, .1, .94, .85, .86, .84, '#d5d9dc', 'w']],
+  lshelf: [[.05, .08, .95, .5, 0, .06, '#7d848a'], [.1, .12, .45, .46, .06, .35, '#3d7fc9'], [.52, .12, .9, .46, .06, .28, '#e8e4da'], [.05, .08, .95, .5, .6, .06, '#7d848a'], [.15, .12, .55, .46, .66, .3, '#d9b13b'], [.62, .14, .88, .44, .66, .36, '#c94f3d'], [.05, .08, .95, .5, 1.2, .06, '#7d848a'], [.2, .12, .8, .46, 1.26, .28, '#c4a574'], [.05, .08, .1, .13, 0, 1.6, '#5d646a'], [.9, .45, .95, .5, 0, 1.6, '#5d646a']],
+  counter: [[.03, .1, .97, .85, 0, .9, '#c8c2b4', 'd'], [0, .07, 1, .88, .9, .05, '#e2dccf']],
+  table: [[.08, .08, .18, .18, 0, .66, '#8a6b45'], [.82, .08, .92, .18, 0, .66, '#8a6b45'], [.82, .82, .92, .92, 0, .66, '#8a6b45'], [.03, .03, .97, .97, .66, .07, '#cdbd9d']],
+  sofa: [[.02, .1, .98, .3, 0, .85, '#5f6f7c'], [.02, .28, .98, .9, 0, .4, '#6f7f8c'], [.02, .28, .12, .9, .4, .2, '#657582'], [.88, .28, .98, .9, .4, .2, '#657582']],
+  books: [[.02, .05, .98, .45, 0, 1.9, '#8f7352', 'b']],
+  trash: [[.08, .15, .48, .75, 0, .8, '#6f8f7a'], [.07, .14, .49, .76, .8, .06, '#557560'], [.52, .15, .92, .75, 0, .8, '#5f7f9a'], [.51, .14, .93, .76, .8, .06, '#486780']],
+  vend: [[.05, .1, .95, .8, 0, 1.9, '#a8452f', 'v']],
+};
+for (const k in OLDP) FUR[k].parts = OLDP[k];
+FUR.gond.parts = [[.1, .02, .9, .98, 0, 1.4, '#e6e3da', 'p'], [.06, .0, .94, 1, 1.4, .05, '#cfcbc0'], [.2, .15, .5, .5, 1.45, .2, '#c94f3d'], [.55, .5, .8, .85, 1.45, .14, '#3d7fc9']];
+FUR.showcase.parts[1][7] = 'q'; FUR.popcorn.parts[1][7] = 'q';
+FUR.counter.parts.push([.15, .25, .35, .45, .95, .2, '#e8e4da'], [.55, .3, .82, .6, .95, .1, '#3d7fc9'], [.6, .34, .78, .56, 1.05, .08, '#d9b13b']);
+FUR.dtable.parts.push([.22, .22, .44, .44, .72, .03, '#f4f1e8'], [.56, .56, .78, .78, .72, .03, '#f4f1e8'], [.47, .28, .54, .35, .72, .22, '#4f9f62'], [.3, .6, .4, .7, .72, .1, '#e8e4da']);
+FUR.table.parts.push([.28, .3, .56, .62, .73, .05, '#e8e4da'], [.62, .28, .72, .38, .73, .12, '#c94f3d']);
+FUR.sink.parts.push([.47, .12, .53, .18, .89, .28, '#9aa3a8'], [.08, .3, .22, .5, .85, .12, '#f4f1e8'], [.8, .3, .92, .5, .85, .2, '#4f9f62']);
+FUR.stove.parts.push([.18, .22, .42, .48, .9, .16, '#6f777d'], [.6, .25, .8, .45, .9, .1, '#2b2d31']);
+FUR.register.parts.push([.08, .2, .2, .32, .9, .22, '#4f9f62'], [.86, .62, .96, .8, .9, .16, '#e8e4da']);
+FUR.shoe.parts.push([.6, .2, .78, .36, .97, .05, '#e8e4da']);
+for (const [k, i, d] of [['register', 0, 'd'], ['sink', 0, 'd'], ['stove', 0, 'd'], ['showcase', 1, 'g'], ['bench', 0, 'd'], ['tv', 0, 'd'], ['freezer', 1, 'g'], ['locker', 0, 'd'], ['medcab', 1, 'g'], ['machine', 1, 'd']]) FUR[k].parts[i][7] = d;
+const WALLC = {};
+for (const [c, L] of [['#d9cdb8', 'unit unitb hroom hotel home dorm'], ['#c9b49a', 'cafe2 bar chapel library'], ['#8d8896', 'pc kara2 cinema bill'], ['#dfe5e2', 'clinic pharm ward cosme'], ['#b9bcb8', 'factory ware garage firest labu mech armory'], ['#e2d3b8', 'eat ffood bakery cafeteria'], ['#e6e6e0', 'cvs mart daiso elec phone'], ['#d8d4bf', 'class acad lecture teach']]) for (const k of L.split(' ')) WALLC[k] = c;
+const FLOORP = { dorm: 1, home: 1, corridor: 2, lobby: 2, mart: 2, hall: 2, plat: 3, mech: 3, pharm: 2, police: 2, gasr: 2, soffice: 4, kitchen: 2, foodc: 2, mess: 2, laundry: 2, lounge: 4, study: 4, office: 4, admin: 4, lab: 2, bank: 4, gym: 4, core: 3 };
+for (const k in ROOMS) { RNAME[k] = ROOMS[k][0]; FLOORC[k] = ROOMS[k][1]; FLOORP[k] = ROOMS[k][2]; }
+Object.assign(MERGE, { cvs: 1 }); Object.assign(OPENR, { lobbyapt: 1 });
+function setupBlds() {
+  M.blds.forEach((b, i) => { b.i = i; });
+  for (const i in REAL) { const b = M.blds[i], r = REAL[i]; if (!b) continue; if (r[0] && !b.n) b.n = r[0]; if (r[1]) b.k2 = r[1]; b.real = 1; b.shops = r[2].map(s => ({ s: s[0], n: s[1] })); if (r[1] && !b.n && r[2][0]) b.n = r[2][0][1]; }
+  for (const b of M.blds) if (b.n === '시흥소방서') b.k2 = 'fire';
+  const MAP = { convenience: 'cvs', restaurant: 'rest', fast_food: 'rest', cafe: 'cafe', bar: 'bar', internet_cafe: 'pc', hairdresser: 'hair', doityourself: 'hw', mobile_phone: 'phone', bakery: 'bakery', pharmacy: 'pharm', doctors: 'clinic', hospital: 'clinic', dentist: 'dental', bank: 'bank', laundry: 'laundry', supermarket: 'mart', veterinary: 'vet', kindergarten: 'acad' };
+  for (const p of M.pois) {
+    const s = MAP[p.k]; if (!s) continue; let b = insideBuilding(p.x, p.y);
+    if (!b) { query(IX.b, M.blds, p.x - 12, p.y - 12, p.x + 12, p.y + 12, tmpS); let bd = 12; for (const c of tmpS) { const d = Math.hypot(c.cx - p.x, c.cy - p.y) - Math.sqrt(c.area) / 2; if (d < bd) { bd = d; b = c; } } }
+    if (b && b !== TIP && b.k !== 'station' && !b.real) (b.shops || (b.shops = [])).push({ s, n: p.n || null });
+  }
+}
+function markClosed() { for (const b of M.blds) { b.shut0 = b.k === 'comm' && !b.real && !b.shops && !b.n && !b.k2 && b.m !== 'police'; b.closed = b.shut0 && !(S.br && S.br[b.i]); } }   // 이름도 업종도 모르는 상가는 닫아 둔다
+function bshops(b) {                                    // 1층 가게: 지도에 찍힌 업종이 먼저, 모자라면 건물 번호로 정한다
+  if (b._s) return b._s; const seen = {}, L = [];
+  for (const s of b.shops || []) { const key = s.n ? s.s + s.n : s.s; if (!seen[key]) { seen[key] = seen[s.s] = 1; L.push(s); } }
+  const pool = b.k === 'comm' ? ['rest', 'rest', 'cafe', 'cvs', 'bar', 'hair', 'pharm', 'phone', 'bakery', 'stat', 'hw', 'sport', 'laundry', 'realty', 'mart', 'clinic', 'pc', 'rest'] : ['rest', 'cvs', 'hair', 'laundry', 'realty'];
+  const n = 0, gen = s => ROOMS[SHOP[s][0]] ? ROOMS[SHOP[s][0]][0] : RNAME[SHOP[s][0]] || '가게';   // 상호를 지어내지 않는다
+  for (let k = 0; L.length < n && k < 8; k++) { const s = pool[(hr(b.i, 11 + k) * pool.length) | 0]; if (!seen[s]) { seen[s] = 1; L.push({ s, n: null }); } }
+  return b._s = L.slice(0, 12).map((s, k) => ({ s: s.s, n: s.n || gen(s.s) }));
+}
+function bplan(F) {
+  const b = bOf(F), fl = bFl(F), lv = blv(b), nb = clamp(Math.round(Math.sqrt(b.area) / 5.5) + 1, 2, 7), R = mulberry(strHash('bp' + b.i + '.' + fl));
+  const N = Array(7).fill('none'), Sd = Array(7).fill('none'), names = {}, Q = [], add = (t, wd, n) => Q.push([t, wd, n]), k = b.k2 || (b.m === 'police' ? 'police' : b.k);
+  const shop0 = (a, z) => { for (const s of bshops(b).slice(a, z)) add(SHOP[s.s][0], SHW[s.s] || 2, s.n); }, shop = () => { if (fl === 1) shop0(0, 5); else if (fl === 2) shop0(5, 12); };
+  if (k === 'police') { add('police', 2, '파출소'); add('armory', 1, '무기고'); }
+  else if (k === 'hospital') { if (fl === 1) { add('clinic', 2, '응급실'); add('pharm', 2, '원내 약국'); add('office2', 1, '원무과'); } }
+  else if (k === 'hotel') shop();
+  else if (k === 'fire') { if (fl === 1) { add('firest', 3, '차고와 장비실'); add('office2', 1, '상황실'); } }
+  else if (k === 'apt' || k === 'villa') { if (fl === 1 && k === 'apt') { add('lobbyapt', 2, '현관'); add('guard', 1, '경비실'); } shop(); }
+  else if (k === 'comm') {
+    if (b.shut0 && fl === 1) { const RP = ['hw', 'sport', 'pharm', 'mart', 'elec', 'daiso', 'cvs', 'stat', 'garage', 'cosme']; for (let j = 0; j < 2; j++) { const s = RP[(hr(b.i, 90 + j * 7) * RP.length) | 0]; add(SHOP[s][0], SHW[s] || 2, ROOMS[SHOP[s][0]] ? ROOMS[SHOP[s][0]][0] : RNAME[SHOP[s][0]]); } }
+    shop();
+    if (fl > 1 && Q.length < 3) { const U = ['acad', 'clinic', 'pc', 'kara', 'bill', 'gym', 'office', 'hair', 'bar', 'cafe', 'office', 'acad']; for (let j = 0; j < 4; j++) { const s = U[(hr(b.i * 7 + fl, 60 + j) * U.length) | 0]; add(SHOP[s][0], s === 'kara' || s === 'hair' || s === 'office' || s === 'acad' || s === 'gym' ? 1 : 2, ROOMS[SHOP[s][0]] ? ROOMS[SHOP[s][0]][0] : RNAME[SHOP[s][0]]); } }
+  }
+  else if (k === 'ind') { if (fl === 1) { add('factory', 3, '작업장'); add('ware', 2, '자재 창고'); add('lockerr', 1, '탈의실'); add('office2', 1, '사무실'); add('cafeteria', 2, '구내식당'); } else { add('office2', 1, '사무실'); add('office2', 1, '설계실'); add('cafeteria', 2, '구내식당'); add('ware', 2, '창고'); } shop(); }
+  else if (k === 'shed') add('ware', 2, '창고');
+  else if (k === 'school') { if (fl === 1) { add('teach', 2, '교무실'); add('clinic', 2, '보건실'); add('cafeteria', 2, '급식실'); } }
+  else if (k === 'univ') { if (fl === 1) { add('lobbyapt', 2, '로비'); add('cafeteria', 2, '학생식당'); add('office2', 1, '학과 사무실'); } add('labu', 2, '실습실'); }
+  else if (k === 'church') { if (fl === 1) add('chapel', 3, '예배당'); add('office2', 1, '교회 사무실'); add('cafeteria', 2, '식당'); }
+  const def = k === 'hospital' ? ['ward', 'ward', 'clinic'] : k === 'hotel' ? ['hroom'] : k === 'fire' ? ['lockerr', 'office2'] : k === 'apt' || k === 'villa' ? ['unit', 'unitb', 'unit'] : k === 'school' ? ['class'] : k === 'univ' ? ['lecture', 'office2', 'labu'] : k === 'ind' || k === 'shed' ? ['ware'] : ['office2'];
+  const W2 = { unitb: 1, class: 1, lecture: 1, labu: 1, ware: 1, clinic: 1 }, ci = lv > 1 ? 1 : -1; if (ci >= 0) N[ci] = 'core';
+  let un = 0;
+  for (const [A, sk] of [[Sd, 1], [N, 0]]) for (let i = 0; i < nb; i++) {
+    if (A[i] !== 'none') continue;
+    let q = Q.shift(); if (!q) { const t = def[(R() * def.length) | 0]; q = [t, W2[t] ? 2 : 1, null]; }
+    let wd = 1; while (wd < q[1] && i + wd < nb && A[i + wd] === 'none') wd++;
+    for (let j = 0; j < wd; j++) A[i + j] = q[0] + (j < wd - 1 ? '>' : '');
+    names[sk + ':' + i] = q[2] || (q[0].slice(0, 4) === 'unit' ? (fl * 100 + (++un)) + '호' : null);
+    i += wd - 1;
+  }
+  const P = [N, Sd, nb]; P.names = names; return P;
+}
+function nearBld() {                                    // 바로 앞의 건물 벽
+  query(IX.b, M.blds, pl.x - 3, pl.y - 3, pl.x + 3, pl.y + 3, tmpN); let best = null, bd = 2.6;
+  for (const b of tmpN) { if (b === TIP || b.k === 'station') continue; const P = b.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length, d = distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1]); if (d < bd) { bd = d; best = b; } } }
+  return best;
+}
+const stairAct = (F, dir) => isB(F) ? (dir > 0 ? (bFl(F) < blv(bOf(F)) ? '위층으로 올라가기' : null) : (bFl(F) > 1 ? '아래층으로 내려가기' : null)) : dir > 0 ? (F === 'st1' ? '승강장으로 올라가기' : F < 18 ? '위층으로 올라가기' : null) : (F === 'st2' ? '대합실로 내려가기' : F > 1 ? '아래층으로 내려가기' : F === 1 ? '지하로 내려가기' : null);
+/* 멀리서 쏘거나 던지는 것: [탄, 피해, 닿는 거리, 다음까지, 소리 반경] */
+const RARE = ['nailgun', 'nails', 'crowbar', 'axe', 'bat', 'slingshot', 'marble', 'powerbank', 'burner', 'butane', 'vitamin', 'painkiller', 'elight', 'sanitizer'];
+const RANGED = { slingshot: ['marble', 30, 9, 0.9, 3], nailgun: ['nails', 45, 6, 0.5, 7], baseball: ['baseball', 18, 8, 1.0, 4], pistol: ['ammo38', 160, 14, 0.8, 45] };
+const BUNDLE = { marble: 6, nails: 10, ammo38: 6 };
+function rangedTarget(A, los) {
+  let bd = 99, bz = null; for (const z of A) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < bd && d < 14 && (!los || (visNear(Math.floor(z.x), Math.floor(z.y)) && losT(pl.x, pl.y, z.x, z.y)))) { bd = d; bz = z; } }
+  if (!bz) return; const order = bd < 4 ? ['pistol', 'nailgun', 'slingshot', 'baseball'] : ['slingshot', 'nailgun', 'baseball', 'pistol'];   // 코앞이면 센 것부터, 멀면 조용한 것부터
+  for (const rw of order) { const R0 = RANGED[rw]; if (bd > R0[2] || S.inv.indexOf(rw) < 0 || S.inv.indexOf(R0[0]) < 0) continue; target = { z: bz, rw, label: ITEMS[rw].n + (rw === 'baseball' ? ' 던지기' : ' 쏘기') + ' (' + S.inv.filter(v => v === R0[0]).length + ')' }; return; }
+}
+function shoot(z, rw) {
+  if (atkCd > 0) return; const R0 = RANGED[rw], i = S.inv.indexOf(R0[0]); if (i < 0) return;
+  S.inv.splice(i, 1); atkCd = R0[3]; swingT = 0.18; const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy), inS = S.scene === 'in';
+  pl.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8; noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
+  if (Math.random() > (rw === 'pistol' ? 0.92 : 0.96 - d / R0[2] * 0.35)) { toast('빗나갔다.', 900); if (rw === 'baseball' && inS) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']); save(); return; }
+  z.hp -= R0[1]; z.stun = rw === 'baseball' ? 2.2 : rw === 'pistol' ? 1.2 : 0.5; if (inS) fx.push({ x: z.x, y: z.y, r: 0.6, t: 0, a: 0.8 });
+  if (rw === 'baseball' && inS && z.hp > 0) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']);
+  zfin(z); save();
+}
+const GNOTE = [
+  ['냉장고에 붙은 메모', '엄마 가게 나간다. 밥은 밥솥에 있고 국은 데워 먹어.\n밤에 밖에 시끄러우면 문 열지 말고.'],
+  ['관리사무소 안내문', '3월 2일 새벽부터 엘리베이터 운행을 멈춥니다.\n계단을 이용해 주시고, 복도에서 뛰지 마십시오.\n(아래에 누가 볼펜으로) 뛰지 말래서 안 뛰었는데 쫓아옴'],
+  ['알바 인수인계', '사장님 전화 안 받음. 마감은 하고 갑니다.\n뒷문 자물쇠 고장이라 박스로 막아 뒀어요.\n내일 출근해야 하나요? 답장 좀 주세요.'],
+  ['찢어진 과제 표지', '공학설계입문 1주차 과제. 제출일 3월 9일.\n(뒷면에 급하게) 정왕역 쪽 가지 마. 사람 너무 많음.'],
+  ['택배 부재중 스티커', '방문했으나 부재중이셔서 경비실에 맡깁니다.\n2021. 3. 1. 오후 4시\n경비실에는 아무도 없다.'],
+  ['공장 작업 일지', '야간조 3명 결근. 주간조도 연락 안 됨.\n2호기 금형 교체 미완. 프레스 안전핀 꽂아 둠.\n공구함 열쇠는 작업대 서랍.'],
+  ['학원 칠판 사진을 뽑은 종이', '3월 개강 연기. 보강 일정은 문자로 안내.\n(구석에 아이 글씨) 선생님 어디 갔어요'],
+  ['식당 영수증 뒷면', '외상: 3층 사무실 김치찌개 4, 공기 2.\n월말에 받기. → 못 받을 듯'],
+  ['교회 주보', '이번 주 모임은 모두 쉽니다.\n식당 쌀과 통조림은 필요한 분이 가져가세요. 문은 열어 둡니다.'],
+  ['포스트잇 여러 장', '1. 물 받아 두기  2. 보조배터리 충전  3. 창문 가리기\n4. 옆집 할머니 확인하기\n4번에 줄이 그어져 있다.'],
+  ['PC방 카운터 메모', '53번 손님 선불 10시간. 어제부터 안 일어남.\n깨우지 말 것. 진짜로.'],
+  ['경비 근무 일지', '02:40 지하주차장 비명 신고. 순찰 나감.\n03:10 복귀. 셔터 내림. 손 물림.\n03:30 좀 누워 있겠음.'],
+];
+function buildFloor() {
+  const w = IN.w, h = IN.h; IN.t = new Uint8Array(w * h).fill(2); IN.room = new Array(w * h).fill(''); IN.o = new Array(w * h).fill(null); IN.list = []; IN.doors = []; IN.labels = []; IN.home = null;
+  const F = S.floor, plan = planOf(F), R = mulberry(strHash(S.seed + 'doors' + (F === 9 ? '' : F)));
+  const carve = (x0, y0, x1, y1, r) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { IN.t[y * w + x] = 1; IN.room[y * w + x] = r; } };
+  const put = (k, x, y, room, extra) => { const o = Object.assign({ k, x, y, room, id: 'f' + F + ':' + x + ',' + y, rnd: hash2(x * 7 + 1, y * 13 + 5) }, FUR[k], extra || {}); IN.o[y * w + x] = o; IN.list.push(o); return o; };
+  carve(1, 7, plan[2] ? 5 * plan[2] - 1 : w - 2, 8, 'corridor');
+  let nn = F * 100 + 1, sn = F * 100 + 11;
+  for (const side of [0, 1]) for (let i = 0; i < 7; i++) {
+    const tp = k => F === 9 && side === 1 && (k === 1 || k === 2) ? 'home' : plan[side][k];           // 912호는 두 칸을 튼 넓은 4인실
+    let type = tp(i); if (type === 'none') continue; type = type.replace('>', '');
+    let i1 = i; while (i1 < 6 && (tp(i1).slice(-1) === '>' || (MERGE[type] && tp(i1 + 1) === type))) i1++;                    // 같은 종류가 이어지면 벽 없이 한 방
+    const xa = 1 + 5 * i, xb = 1 + 5 * i1 + 3, yw = side ? 14 : 1, dy = side ? -1 : 1, Y = r => yw + dy * r, dyd = side ? 9 : 6, P = (k, dx, r, ex) => xa + dx > xb || IN.o[Y(r) * w + xa + dx] ? null : put(k, xa + dx, Y(r), type, ex);
+    const nm = plan.names && plan.names[side + ':' + i]; i = i1; carve(xa, side ? 10 : 1, xb, side ? 14 : 5, type);
+    if (type === 'core') { carve(xa, 6, xb, 6, 'core'); put('stairs', xa, 1, 'core', { act: null }); put('stairs', xa + 1, 1, 'core', { h: 0.9, act: stairAct(F, 1), dir: 1 }); put('stairs', xa, 2, 'core', { h: 0.25, act: stairAct(F, -1), dir: -1 }); put('elev', xa + 2, 1, 'core'); put('elev', xa + 3, 1, 'core'); IN.labels.push({ x: xa + 2, y: 6, n: fname(F) }); continue; }
+    if (OPENR[type]) { carve(xa, dyd, xb, dyd, type); IN.labels.push({ x: (xa + xb) >> 1, y: dyd, n: nm || RNAME[type] }); }
+    else {
+      const door = { x: xa + 1, y: dyd, id: 'd' + F + ':' + (xa + 1) + ',' + dyd, st: 'closed', n: RNAME[type] };
+      IN.t[dyd * w + xa + 1] = 3; IN.room[dyd * w + xa + 1] = 'corridor'; IN.doors.push(door); IN.labels.push(door); if (nm) door.n = nm;
+      if (type === 'dorm' || type === 'home') { door.n = (side ? sn++ : nn++) + '호'; door.st = type === 'home' ? 'closed' : R() < 0.35 ? 'locked' : 'closed'; }
+      if (type === 'lab' || type === 'admin') door.st = R() < 0.45 ? 'locked' : 'closed';              // 기업 사무실은 잠긴 곳이 많다
+      if (type === 'bank' || type === 'art') door.st = 'locked';
+      if (out(F) && type !== 'mech') door.st = 'open';                                                // 가게 문은 열려 있다
+      if (type === 'soffice') { door.st = 'locked'; door.key = 'stationcard'; }
+      if (type === 'armory') { door.st = 'locked'; door.key = 'armkey'; }
+      if (F === 5 && side === 0 && i1 === 4) { door.st = 'closed'; door.n = '루멘바이오'; }             // 도윤 선배가 일하던 연구소
+      if (F === 1 && type === 'lounge') door.n = 'TIP 라운지';
+    }
+    if (ROOMS[type]) { for (let s of ROOMS[type][3].split(' ')) { if (s[0] === '?') { s = s.slice(1); if (R() < 0.4) continue; } const a = s.split('@'), cr = a[1].split(','); P(a[0], +cr[0], +cr[1], side ? { fy: 1 } : null); } }
+    else if (type === 'home') {
+      const H = k => ({ home: k });
+      P('desk', 2, 0, H('desk0')); P('bedh', 0, 0, H('bed0')); P('bedf', 0, 1); P('bedh', 0, 2, H('bed2')); P('bedf', 0, 3); P('bedh', 8, 0, H('bed1')); P('bedf', 8, 1); P('bedh', 8, 2, H('bed3')); P('bedf', 8, 3);
+      P('desk', 6, 0, H('desk3')); P('desk', 3, 0, H('desk1')); P('fridge', 4, 0, H('fridge')); P('desk', 5, 0, H('desk2')); P('closet', 0, 4, H('closet')); P('shoe', 3, 4, H('shoe')); P('closet', 5, 4); P('closet', 6, 4); P('table', 4, 2, { cont: null }); P('sofa', 7, 4);
+      IN.home = { x: xa + 1.5, y: Y(2) + 0.5 };
+    }
+    else if (type === 'dorm') {
+      P('bedh', 0, 0); P('bedf', 0, 1); P('fridge', 1, 0); P('desk', 2, 0); P('bedh', 3, 0); P('bedf', 3, 1);
+      P('bedh', 0, 2); P('bedf', 0, 3); P('desk', 3, 2); P('desk', 3, 3); P('closet', 0, 4); P('shoe', 3, 4);
+    }
+    else if (type === 'hall') { P('exit', 6, 0); P('exit', 7, 0); for (const c of [9, 10, 12, 13]) P('prop', c, 3, { v: 'gate', h: 1.0, c: '#8c9499', n: '개찰구' }); P('vend', 15, 0, { n: '승차권 발매기', act: '승차권 발매기 살펴보기', k2: 'atm' }); P('vend', 16, 0, { n: '승차권 발매기', act: '승차권 발매기 살펴보기', k2: 'atm' }); P('sofa', 2, 1, { n: '의자' }); P('sofa', 3, 1, { n: '의자' }); P('trash', 18, 2); }
+    else if (type === 'plat') { for (let c = 2; c <= 20; c++) P('prop', c, 0, c === 11 ? { v: 'train', h: 2.3, c: '#d9dde0', n: '열차', act: '열차 출발시키기', k2: 'train' } : { v: 'train', h: 2.3, c: '#d9dde0', n: '열차' }); P('prop', 22, 0, { v: 'junk', h: 0.9, c: '#6b5a4a', n: '선로를 막은 손수레', act: '선로 치우기', k2: 'track' }); P('prop', 23, 0, { v: 'junk', h: 0.7, c: '#6b5a4a', n: '선로를 막은 손수레' }); P('sofa', 5, 3, { n: '의자' }); P('sofa', 6, 3, { n: '의자' }); P('vend', 16, 3); }
+    else if (type === 'soffice') { P('desk', 0, 0, { label: '역무실 책상' }); P('desk', 1, 0, { label: '역무실 책상' }); P('closet', 3, 0, { fix: 'trainkey', label: '열쇠함' }); P('sofa', 0, 3); }
+    else if (type === 'mech') { P('prop', 1, 0, { v: 'gen', h: 1.2, c: '#5f6b4f', n: '비상발전기', act: '비상발전기에 경유 넣기', k2: 'gen' }); P('lshelf', 3, 0, { label: '공구 선반' }); P('lshelf', 3, 1, { label: '공구 선반' }); }
+    else if (type === 'mart') { for (const r of [0, 1, 2, 3]) P('fridge', 0, r, { label: '냉장 진열대' }); for (const r of [1, 3]) for (const c of [2, 3, 4, 6, 7, 8, 9, 11, 12]) P('counter', c, r, { label: '진열대' }); P('counter', 13, 0, { label: '계산대' }); P('lshelf', 5, 0, { label: '생활용품 선반' }); P('lshelf', 10, 0, { label: '생활용품 선반' }); }   // 문 앞줄(4)은 비워 둔다
+    else if (type === 'pharm') { for (const c of [0, 1, 2, 3]) P('closet', c, 0, { label: '약품장' }); P('counter', 6, 2, { label: '접수대' }); P('counter', 7, 2, { label: '접수대' }); P('sofa', 2, 3, { n: '대기 의자' }); }
+    else if (type === 'gasr') { P('counter', 0, 0, { label: '계산대' }); P('counter', 1, 0, { label: '진열대' }); P('closet', 3, 0, { fix: 'jerry', label: '말통 보관함' }); P('lshelf', 8, 0, { label: '정비 선반' }); P('lshelf', 8, 1, { label: '정비 선반' }); P('fridge', 5, 0, { label: '음료 냉장고' }); }
+    else if (type === 'police') { P('desk', 0, 0, { label: '근무 책상' }); P('desk', 1, 0, { label: '근무 책상' }); P('closet', 8, 0, { label: '장비 보관함' }); P('closet', 8, 1, { label: '장비 보관함' }); P('sofa', 4, 3); P('sofa', 5, 3); P('counter', 4, 0, { label: '민원대' }); }
+    else if (type === 'laundry') { for (let c = 0; c < 4; c++) P('washer', c, 0); P('lshelf', 3, 2); P('lshelf', 3, 3); }
+    else if (type === 'lounge') { P('counter', 0, 0); P('counter', 1, 0); P('fridge', 2, 0, { label: '공용 냉장고' }); P('water', 3, 0); P('vend', 0, 2); P('table', 2, 3); P('table', 3, 3); if (xb - xa > 4) { P('sofa', 6, 0); P('sofa', 7, 0); P('sofa', 8, 0); P('table', 6, 2); P('table', 7, 2); } }
+    else if (type === 'study') { for (let c = 0; c <= xb - xa; c++) if (c % 5 !== 4) P('books', c, 0); P('sdesk', 0, 2); P('sdesk', 0, 3); P('sdesk', 3, 2); P('sdesk', 3, 3); if (xb - xa > 4) { P('sdesk', 6, 2); P('sdesk', 6, 3); P('sdesk', 8, 2); P('sdesk', 8, 3); } }
+    else if (type === 'office') { P('desk', 0, 0, { label: '사감 책상' }); P('desk', 1, 0, { label: '사감 책상' }); P('closet', 3, 0, { fix: 'keybox', label: '열쇠 보관함' }); P('sofa', 0, 3); P('books', 3, 3, { label: '서류 선반' }); }
+    else if (type === 'parcel') { for (let c = 0; c < 4; c++) P('lshelf', c, 0, { label: '택배 선반' }); for (const [c, r] of [[0, 2], [0, 3], [3, 2], [3, 3]]) P('lshelf', c, r, { label: '택배 선반' }); }
+    else if (type === 'cvs') { for (let c = 0; c < 3; c++) P('fridge', c, 0, { label: '음료 냉장고' }); P('counter', 8, 0, { label: '계산대' }); for (const c of [3, 4, 5, 6]) P('counter', c, 2, { label: '진열대' }); P('counter', 5, 0, { label: '진열대' }); P('counter', 6, 0, { label: '진열대' }); }
+    else if (type === 'cafe') { P('counter', 0, 0, { label: '카페 카운터' }); P('counter', 1, 0, { label: '쇼케이스' }); P('fridge', 3, 0, { label: '카페 냉장고' }); P('table', 3, 3); }
+    else if (type === 'book') { for (let c = 0; c < 4; c++) P('books', c, 0, { label: '서가' }); P('counter', 3, 2, { label: '문구 진열대' }); P('counter', 3, 3, { label: '문구 진열대' }); }
+    else if (type === 'health') { P('closet', 0, 0, { label: '약품장' }); P('closet', 1, 0, { label: '약품장' }); P('bedh', 3, 0, { cont: null, label: null }); P('bedf', 3, 1); P('desk', 0, 2, { label: '상담 책상' }); }
+    else if (type === 'bank') { P('counter', 0, 1, { label: '창구' }); P('counter', 1, 1, { label: '창구' }); P('counter', 2, 1, { label: '창구' }); P('vend', 3, 3, { n: '현금인출기', act: '현금인출기 살펴보기', k2: 'atm' }); }
+    else if (type === 'lobby') { for (const c of [2, 3, 4]) P('counter', c, 2, { label: '안내데스크' }); P('exit', 6, 0); P('exit', 7, 0); for (const c of [10, 11, 12]) P('sofa', c, 1); P('prop', 0, 0, { v: 'plant', h: 1.3, c: '#55724f' }); P('prop', 13, 0, { v: 'plant', h: 1.3, c: '#55724f' }); P('table', 11, 3); }
+    else if (type === 'gym') { for (const c of [0, 1, 2, 3, 4]) P('prop', c, 0, { v: 'tread', h: 0.25, c: '#3a3d42', n: '러닝머신' }); for (const r of [0, 1, 2]) P('lshelf', 13, r, { label: '덤벨 거치대' }); P('table', 7, 2, { n: '벤치', cont: null }); P('table', 9, 2, { n: '벤치', cont: null }); P('water', 11, 0); P('lshelf', 6, 0, { label: '사물함' }); P('lshelf', 7, 0, { label: '사물함' }); }
+    else if (type === 'golf') { for (const c of [0, 3, 6]) { P('prop', c, 0, { v: 'screen', h: 2.2, c: '#e9eef0', n: '스크린' }); P('prop', c + 1, 0, { v: 'screen', h: 2.2, c: '#e9eef0', n: '스크린' }); } P('lshelf', 8, 1, { label: '골프백 거치대' }); P('lshelf', 8, 2, { label: '골프백 거치대' }); P('sofa', 4, 3); P('sofa', 5, 3); }
+    else if (type === 'gx') { P('lshelf', 0, 0, { label: '매트 선반' }); P('lshelf', 1, 0, { label: '매트 선반' }); P('prop', 3, 0, { v: 'screen', h: 2.0, c: '#cfd8dc', n: '거울' }); }
+    else if (type === 'kara') { P('counter', 0, 0, { label: '노래방 카운터' }); for (const c of [3, 6]) { P('prop', c, 0, { v: 'kara', h: 1.5, c: '#3b3350', n: '노래방 기계', act: '노래방 기계 켜기' }); P('sofa', c, 2); P('sofa', c + 1, 2); } P('vend', 8, 3); }
+    else if (type === 'pp') { for (const c of [2, 3, 6, 7]) P('table', c, 2, { v: 'pp', c: '#2f6f8f', n: '탁구대', cont: null }); P('lshelf', 0, 0, { label: '라켓 선반' }); }
+    else if (type === 'garden') { for (const c of [0, 3, 6, 9, 12]) P('prop', c, 0, { v: 'plant', h: 1.1, c: '#55724f' }); P('sofa', 4, 2, { n: '벤치' }); P('sofa', 5, 2, { n: '벤치' }); P('sofa', 10, 2, { n: '벤치' }); P('trash', 13, 3); }
+    else if (type === 'lab') { P('desk', 0, 0, { label: '연구원 책상' }); P('desk', 1, 0, { label: '연구원 책상' }); P('lshelf', 3, 0, { label: '공구 선반' }); P('lshelf', 3, 1, { label: '공구 선반' }); P('sdesk', 0, 3); }
+    else if (type === 'seminar') { for (const [c, r] of [[1, 1], [2, 1], [1, 2], [2, 2]]) P('table', c, r); P('counter', 3, 0, { label: '다과 테이블' }); }
+    else if (type === 'startup') { P('desk', 0, 0, { label: '공용 책상' }); P('desk', 1, 0, { label: '공용 책상' }); P('desk', 3, 0, { label: '공용 책상' }); P('lshelf', 8, 0, { label: '시제품 선반' }); P('lshelf', 8, 1, { label: '시제품 선반' }); P('sofa', 5, 2); P('sofa', 6, 2); P('counter', 5, 0, { label: '다과 테이블' }); }
+    else if (type === 'admin') { P('desk', 0, 0, { label: '사무 책상' }); P('desk', 3, 0, { label: '사무 책상' }); P('closet', 3, 2, { label: '서류 캐비닛' }); P('sofa', 0, 3); }
+    else if (type === 'rest') { for (const [c, r] of [[1, 1], [2, 1], [5, 1], [6, 1], [1, 3], [5, 3], [6, 3]]) P('table', c, r); P('counter', 8, 0, { label: '배식대' }); }
+    else if (type === 'recep') { for (const c of [3, 4, 5]) P('counter', c, 0, { label: '케이터링 테이블' }); for (const c of [9, 10, 14, 15, 20, 21]) P('table', c, 2, { cont: null }); for (const c of [24, 25, 26, 29, 30]) P('sofa', c, 1, { n: '창가로 돌려놓은 의자' }); P('closet', 33, 0, { label: '비품함' }); P('prop', 0, 0, { v: 'plant', h: 1.3, c: '#55724f' }); P('prop', 18, 0, { v: 'plant', h: 1.3, c: '#55724f' }); }
+    else if (type === 'vip') { P('sofa', 0, 0); P('sofa', 1, 0); P('sofa', 2, 0); P('table', 1, 2, { cont: null }); P('fridge', 8, 0, { label: '미니바' }); P('closet', 8, 2, { label: '옷장' }); P('sofa', 5, 3); }
+    else if (type === 'pantry') { P('counter', 0, 0, { label: '탕비실 선반' }); P('counter', 1, 0, { label: '탕비실 선반' }); P('fridge', 2, 0, { label: '탕비실 냉장고' }); P('water', 3, 0); }
+    else if (type === 'mess') { for (const c of [0, 1, 2]) P('counter', c, 0, { label: '배식대' }); P('water', 4, 0); for (const c of [2, 3, 6, 7, 10, 11, 14, 15]) { P('table', c, 2, { label: '식탁' }); if (c % 4 === 2) P('table', c, 3, { label: '식탁' }); } P('trash', 18, 0); }
+    else if (type === 'foodc') { P('counter', 0, 0, { label: '푸드코트 주방' }); P('counter', 1, 0, { label: '푸드코트 주방' }); P('fridge', 3, 0, { label: '업소용 냉장고' }); if (xb - xa > 4) { P('counter', 5, 0, { label: '푸드코트 주방' }); P('counter', 6, 0, { label: '푸드코트 주방' }); P('fridge', 8, 0, { label: '업소용 냉장고' }); P('table', 6, 3, { cont: null }); } P('table', 1, 3, { cont: null }); }
+    else if (type === 'art') { for (const r of [1, 2, 3]) for (let c = 0; c <= xb - xa; c++) if (c % 5 !== 4 && c !== 1) P('sofa', c, r, { n: '객석' }); }
+    else if (type === 'kitchen') { P('counter', 0, 0, { label: '조리대' }); P('counter', 1, 0, { label: '조리대' }); P('counter', 2, 0, { label: '조리대' }); P('fridge', 3, 0, { label: '업소용 냉장고' }); P('fridge', 3, 1, { label: '업소용 냉장고' }); }
+  }
+  for (const [k, x] of [['fire', 15], ['fire', 30], ['trash', 34]]) if (IN.t[7 * w + x] === 1) put(k, x, 7, 'corridor');
+  if (out(F) && F !== 'st1' && F !== 'st2' && (!isB(F) || bFl(F) === 1)) put('exit', 1, 8, 'corridor');
+  const SPN = { cvs: 'cvn', clinic: 'phn', police: 'pol' }; let spn = 0;                 // 편의점·의원·파출소 쪽지는 처음 들어간 그런 가게에 놓인다
+  if (isB(F)) for (const rt in SPN) { if (spn || S.notes[SPN[rt]]) continue; const A = IN.list.filter(o => o.room === rt && (o.k === 'register' || o.k === 'desk')); if (A.length) { A[0].note = SPN[rt]; spn = 1; } }
+  if (isB(F) && !spn) { const R3 = mulberry(strHash('gn' + F)); if (R3() < 0.4) { const C = IN.list.filter(o => o.cont && o.cont !== 'fire'); if (C.length) C[(R3() * C.length) | 0].note = 'g' + (1 + ((R3() * GNOTE.length) | 0)); } }
+  for (const d of IN.doors) if (S.doors[d.id]) d.st = 'open';
+  IN.dmap = new Array(w * h).fill(null); for (const d of IN.doors) IN.dmap[d.y * w + d.x] = d; vis = null; visKey = '';
+  for (const o of IN.list) { const m = S.mv[o.id]; if (m) { if (IN.o[o.y * w + o.x] === o) IN.o[o.y * w + o.x] = null; o.x = m[0]; o.y = m[1]; } }   // 옮겨 둔 가구는 옮긴 자리에
+  for (const o of IN.list) if (S.mv[o.id]) IN.o[o.y * w + o.x] = o;
+  hold = null;
+  for (const id in NOTES) { const N = NOTES[id]; if (N[2] !== F || !N[3]) continue; const A = IN.list.filter(o => o.room === N[3] && o.k === N[4] && o.cont); if (A.length) A[N[5] % A.length].note = id; }
+}
+/* 시야: 벽과 닫힌 문 너머는 보이지 않는다. 한 번 본 곳은 어둡게 남는다 */
+let vis = null, seen = null, visKey = '';
+function computeVis() {
+  const w = IN.w, h = IN.h; if (!vis || vis.length !== w * h) { vis = new Uint8Array(w * h); seen = new Uint8Array(w * h); }
+  const key = Math.floor(pl.x * 4) + ',' + Math.floor(pl.y * 4) + ',' + IN.doors.filter(d => d.st === 'open').length; if (key === visKey) return; visKey = key; vis.fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const t = IN.t[y * w + x]; if (t !== 1 && t !== 3) continue;
+    const dx = x + 0.5 - pl.x, dy = y + 0.5 - pl.y, dist = Math.hypot(dx, dy); if (dist > 18) continue;
+    const n = Math.ceil(dist * 4); let ok = true;
+    for (let i = 1; i < n; i++) {
+      const cx = Math.floor(pl.x + dx * i / n), cy = Math.floor(pl.y + dy * i / n); if (cx === x && cy === y) break;
+      const tt = IN.t[cy * w + cx]; if (tt === 2 || (tt === 3 && IN.dmap[cy * w + cx].st !== 'open')) { ok = false; break; }
+    }
+    if (ok) { vis[y * w + x] = 1; seen[y * w + x] = 1; }
+  }
+}
+const stOf = (x, y) => x < 0 || y < 0 || x >= IN.w || y >= IN.h ? 0 : vis[y * IN.w + x] ? 2 : seen[y * IN.w + x] ? 1 : 0;
+const visNear = (x, y) => vis && vis[y * IN.w + x];
+const tileAt = (x, y) => x < 0 || y < 0 || x >= IN.w || y >= IN.h ? 2 : IN.t[y * IN.w + x];
+function solidIn(x, y) {
+  const t = tileAt(x, y); if (t === 2 || t === 0) return true;
+  if (t === 3) { const d = IN.dmap[y * IN.w + x]; return d && d.st !== 'open'; }
+  return !!IN.o[y * IN.w + x];
+}
+function moveIn(dx, dy) {
+  const R = 0.3; let nx = pl.x + dx, ny = pl.y + dy;
+  for (let pass = 0; pass < 2; pass++) for (let ty = Math.floor(ny) - 1; ty <= Math.floor(ny) + 1; ty++) for (let tx = Math.floor(nx) - 1; tx <= Math.floor(nx) + 1; tx++) {
+    if (!solidIn(tx, ty)) continue;
+    const cx = clamp(nx, tx, tx + 1), cy = clamp(ny, ty, ty + 1), d = Math.hypot(nx - cx, ny - cy);
+    if (d < R && d > 1e-6) { nx = cx + (nx - cx) / d * R; ny = cy + (ny - cy) / d * R; }
+    else if (d <= 1e-6) { nx = pl.x; ny = pl.y; }
+  }
+  pl.x = nx; pl.y = ny;
+}
+/* 가까이 있는 것 하나를 골라 버튼에 띄운다 */
+let target = null, busy = 0, busyFn = null, busyMax = 0;
+const SVG = p => '<svg viewBox="0 0 24 24">' + p + '</svg>';
+const ICON = {
+  none: SVG('<circle cx="12" cy="12" r="2.5"/>'),
+  open: SVG('<path d="m3 9 9-5 9 5v8l-9 5-9-5zM3 9l9 5 9-5M12 14v8"/>'),
+  door: SVG('<path d="M6 3h11v18H6zM13.5 12h.01"/>'),
+  stairs: SVG('<path d="M4 20h4v-4h4v-4h4V8h4"/>'),
+  water: SVG('<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>'),
+  put: SVG('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
+  hit: SVG('<path d="M5 19 15 9M13 5l6 6M17 3l4 4"/>'),
+  look: SVG('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+};
+function findTarget() {
+  target = null; let bd = 1.5;
+  const fa = pl.dir * Math.PI / 4, fcx = Math.cos(fa), fcy = Math.sin(fa), sc = (x, y) => { const dx = x - pl.x, dy = y - pl.y, d = Math.hypot(dx, dy); return d >= 1.5 ? 9 : d - 0.45 * (dx * fcx + dy * fcy) / (d || 1); };   // 가까우면서 바라보는 쪽에 있는 것을 고른다
+  if (hold) target = { place: 1, label: (hold.label || hold.n || '가구') + ' 내려놓기' };
+  else if (S.scene === 'in') {
+    let zb = 1.9, zt = null; for (const z of zoms) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < zb && losT(pl.x, pl.y, z.x, z.y)) { zb = d; zt = z; } }
+    if (zt) { const wp = bestWeapon(); target = { z: zt, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; }
+    else {
+    for (const o of IN.drops) { if (!S.conts[o.id] || !S.conts[o.id].length) continue; const d = sc(o.x + 0.5, o.y + 0.5);   // 다 턴 것은 더 잡히지 않는다
+      if (d < bd && visNear(o.x, o.y)) { bd = d; target = { o, label: o.label + ' 뒤지기' }; } }
+    for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, o.y)) continue; const d = sc(o.x + 0.5, o.y + 0.5); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }
+    for (const dr of IN.doors) { if (dr.st === 'open') continue; const d = sc(dr.x + 0.5, dr.y + 0.5); if (d < bd) { bd = d; target = { door: dr, label: dr.n + ' 문 열기' }; } }
+    }
+    if (!target) rangedTarget(zoms, true);
+  } else if (S.scene === 'world' && TIP) {
+    const nb = nearBld(); if (nb) if (nb && nb.closed && S.br && S.br[nb.i]) nb.closed = false;
+    if (nb) target = nb.closed ? { locked: nb, label: S.inv.indexOf('crowbar') >= 0 || S.inv.indexOf('axe') >= 0 ? '자물쇠 따기' : '셔터가 내려져 있다' } : { enter: { f: 'b' + nb.i, n: bname(nb) }, label: bname(nb) + ' 들어가기' };
+    let m = 1e9; const P = TIP.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length; m = Math.min(m, distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1])); }
+    if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
+    for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5) target = { enter: p, label: p.n + ' 들어가기' };
+    for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: '떨어진 가방 줍기' };
+    let zb = 1.9; for (const z of wz) { const d = Math.hypot(z.x - pl.x, z.y - pl.y); if (d < zb) { zb = d; const wp = bestWeapon(); target = { z, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; } }
+    if (!target) rangedTarget(wz, false);
+  }
+  const b = $('act'), L = $('actl'), on = target && !busy && !sheetOpen, ic = !target ? 'none' : target.place ? 'put' : target.z ? 'hit' : target.locked ? 'look' : target.door ? 'door' : target.enter ? 'door' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
+  if (b.dataset.ic !== ic) { b.dataset.ic = ic; b.innerHTML = ICON[ic]; }
+  b.className = on ? 'rb' : 'rb off'; L.style.display = on ? 'block' : 'none'; if (on && L.textContent !== target.label) L.textContent = target.label;
+  $('look').style.display = S.scene === 'in' ? 'none' : 'flex';
+  $('mvb').style.display = on && !hold && canMove(target.o) ? 'flex' : 'none';
+}
+function toast(t, ms) { const e = $('msg'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.opacity = 0, ms || 2200); }
+function act() {
+  if (!target || busy || sheetOpen) return; const T = target;
+  if (T.place) return placeHold();
+  if (T.z) return T.rw ? shoot(T.z, T.rw) : attack(T.z);
+  if (T.locked) {                                       // 잠긴 상가: 빠루나 도끼로 딴다. 오래 걸리고 동네가 다 듣는다
+    const tool = S.inv.indexOf('crowbar') >= 0 ? 'crowbar' : S.inv.indexOf('axe') >= 0 ? 'axe' : null, b = T.locked;
+    if (!tool) return toast('셔터에 자물쇠가 걸려 있다. 빠루나 도끼가 있으면 딸 수 있다.', 3200);
+    toast(ITEMS[tool].n + '로 자물쇠를 딴다. 소리가 크게 난다.', 2800); noise(pl.x, pl.y, 30, true); busy = busyMax = tool === 'crowbar' ? 9 : 13;
+    busyFn = () => { noise(pl.x, pl.y, 30, true); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); };
+    return;
+  }
+  if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => openSheet(T.o); noise(pl.x, pl.y, 2.5); }
+  else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); save(); } }
+  else if (T.wd) { const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast('가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
+  else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
+  else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
+  else if (T.o.k === 'stairs') goStairs(T.o.dir);
+  else if (T.o.k === 'exit' && out(S.floor)) fade(fname(S.floor) + '에서 나왔다.', () => { S.scene = 'world'; pl.x = camX = S.wx; pl.y = camY = S.wy; wz.length = 0; });
+  else if (T.o.k2 === 'gen' || T.o.k2 === 'track' || T.o.k2 === 'train') act2(T.o.k2);
+  else if (T.o.k === 'exit' && S.inv.indexOf('masterkey') < 0 && !S.fl.act1) toast('현관 셔터가 내려와 있다. 사감실의 마스터키가 있어야 손으로 올릴 수 있다.', 3600);
+  else if (T.o.v === 'kara') { if (S.fl.nopower) toast('전기가 나가서 켜지지 않는다.'); else if (karaT > 0) toast('이미 반주가 나오고 있다.'); else { karaT = 45; karaP = [T.o.x + 0.5, T.o.y + 0.5]; toast('반주가 쩌렁쩌렁 나온다. 이 층 감염자가 다 이쪽으로 온다.', 3600); } }
+  else if (T.o.k2 === 'atm') toast('현금인출기 화면에 점검 중이라고 떠 있다.');
+  else if (T.o.k === 'exit') fade('현관 밖으로 나왔다.', () => { const first = !S.fl.act1; S.fl.act1 = 1; S.scene = 'world'; if (!S.wx) findSpawn(); else { pl.x = S.wx; pl.y = S.wy; } camX = pl.x; camY = pl.y; if (first) { logAdd('생활관을 빠져나왔다. 1막 끝.'); CARDS = END1; storyI = 0; started = false; showStory(); } });
+  else if (T.o.k === 'elev') toast(S.fl.nopower ? '엘리베이터 표시등이 꺼져 있다.' : '엘리베이터는 1층에 멈춘 채 올라오지 않는다.');
+  else if (T.o.k === 'vend') toast(S.fl.nopower ? '자판기는 꺼져 있다.' : '자판기는 아직 켜져 있다. 동전이 있어야 한다.');
+  else if (T.o.k === 'water' && S.fl.nowater) toast('정수기에서 물이 나오지 않는다.');
+  else if (T.o.k === 'water') { const i = S.inv.indexOf('pet'); if (i < 0) toast('물을 담을 빈 병이 없다.'); else { S.inv[i] = 'water5'; toast('빈 페트병에 물을 받았다.'); save(); } }
+}
+let fading = false;
+function fade(text, fn) { fading = true; setTimeout(() => fading = false, 1600); const f = $('fade'); f.textContent = text; f.style.display = 'flex'; requestAnimationFrame(() => f.style.opacity = 1); setTimeout(() => { fn(); save(); f.style.opacity = 0; setTimeout(() => f.style.display = 'none', 450); }, 1100); }
+
+/* ---------- 상태: 허기, 갈증, 피로 (100이 가장 좋다) ---------- */
+/* 먹고 마실 수 있는 것: [허기, 갈증, 피로, 남는 것, 한마디] */
+const FOOD = {
+  rice: [30, 0, 0], tuna: [20, 0, 0], ham: [30, -4, 0], kimbap: [22, 0, 0], dosirak: [45, 0, 0], snack: [12, -5, 0], choco: [12, 0, 3], ebar: [15, 0, 4],
+  cereal: [20, -3, 0], bread: [25, -3, 0], kimchi: [10, -8, 0], gim: [5, -2, 0], apple: [12, 8, 0], gyul: [8, 8, 0], jelly: [8, 0, 0], chicken: [25, 0, 0], protein: [15, -5, 0],
+  cupramen: [15, -6, 0, '', '끓일 물이 없어 생으로 부숴 먹었다.'], ramen: [15, -6, 0, '', '생으로 부숴 먹었다.'],
+  water5: [0, 35, 0, 'pet'], water2: [0, 70, 0, 'pet'], ion: [2, 38, 2], milk: [10, 20, 0], cola: [5, 25, 4], cancoffee: [2, 12, 15], edrink: [3, 12, 25],
+  beer: [4, 10, -12, '', '긴장이 풀리면서 졸음이 온다.'], soju: [0, -5, -22, '', '속이 뜨겁고 머리가 멍해진다.'],
+};
+const eul = w => { const c = w.charCodeAt(w.length - 1); return w + (c >= 0xac00 && c <= 0xd7a3 ? ((c - 0xac00) % 28 ? '을' : '를') : /[lmnLMN]$/.test(w) ? '을' : '를'); };
+const clamp100 = v => Math.max(0, Math.min(100, v));
+function needs(dm) {                                    // dm: 지나간 게임 시간(분)
+  const run = pl.moving && (pl.run || keys.ShiftLeft);
+  const fr = (run ? 4 + 5 * (has('rider') ? 0.6 : 1) * (has('smoke') ? 1.5 : 1) : 4) * (has('dawn') ? 0.75 : 1) * (has('sleepy') ? 1.3 : 1);
+  S.hunger = clamp100(S.hunger - dm * 3 * (has('glutton') ? 1.3 : 1) / 60); S.thirst = clamp100(S.thirst - dm * 5 * (has('solo') ? 0.8 : 1) * (has('dry') ? 1.3 : 1) / 60); S.fatigue = clamp100(S.fatigue - dm * fr / 60);
+  if (S.infHold > 0) S.infHold -= dm; else if (S.inf > 0) S.inf = Math.min(100, S.inf + dm * 2 / 60);   // 감염은 한 번 시작되면 스스로 자란다
+  if (fading) return;
+  if (S.inf >= 100) return die('turn'); if (S.hp <= 0) return die('hp');   // 회복보다 먼저 본다: 0이 된 체력이 회복으로 되살아나면 안 된다
+  if (S.hunger > 40 && S.thirst > 40 && S.hp < 100) S.hp = Math.min(100, S.hp + dm * (has('aid') ? 4 : 2) / 60);
+  if ((S.hunger <= 0 || S.thirst <= 0 || S.fatigue <= 0) && !collapsing) collapse();
+}
+let collapsing = false;
+function collapse() {                                   // 한계에 닿으면 쓰러진다. 감염과 죽음은 좀비와 함께 붙는다
+  collapsing = true; closeSheet(); const why = S.thirst <= 0 ? '목이 너무 말라서' : S.hunger <= 0 ? '배가 너무 고파서' : '너무 졸려서';
+  fade(why + ' 그대로 뻗었다. 눈 떠 보니 몇 시간이 지나 있다.', () => { passTime(360); S.hunger = Math.max(S.hunger, 12); S.thirst = Math.max(S.thirst, 12); S.fatigue = Math.max(S.fatigue, 45); collapsing = false; });
+}
+function passTime(min) { gameMin += min; while (gameMin >= 1440) { gameMin -= 1440; gameDay++; } }
+const MED = { painkiller: 360, coldmed: 240 };          // 해열제는 감염을 늦출 뿐이다 (분)
+function useItem(id) {
+  const i = S.inv.indexOf(id); if (i < 0) return;
+  if (id.slice(0, 2) === 'n:') { readNote(id.slice(2)); return; }
+  if (id === 'sample') {
+    const n = S.inv.filter(v => v === 'sample').length, s = S.inv.indexOf('sanitizer');
+    if (!S.notes.lab) { $('desc').textContent = '이걸로 뭘 하는지 모르겠다. 어디 적혀 있을 것 같은데.'; return; }
+    if (n < 5 || s < 0) { $('desc').textContent = '검체 다섯 개와 손소독제 하나가 필요하다. 지금 검체는 ' + n + '개' + (s < 0 ? ', 손소독제는 없다.' : '.'); return; }
+    S.inv.splice(s, 1); for (let k = 0; k < 5; k++) S.inv.splice(S.inv.indexOf('sample'), 1); S.inv.push('cure'); sel = null; renderSheet(); $('desc').textContent = '임시 치료제를 만들었다.'; logAdd('도윤 선배의 노트대로 임시 치료제를 만들었다.'); save(); return;
+  }
+  if (id === 'cure') { S.inv.splice(i, 1); S.inf = 0; S.infHold = 0; sel = null; renderSheet(); $('desc').textContent = '열이 내렸다. 살 것 같다.'; save(); return; }
+  if (MED[id]) { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, MED[id]); sel = null; renderSheet(); $('desc').textContent = S.inf > 0 ? '열이 좀 내렸다. 낫는 건 아니고 잠깐 멈춘 거다.' : '딱히 달라진 건 없다.'; save(); return; }
+  const f = FOOD[id]; if (!f) return;
+  if (f[3]) S.inv[i] = f[3]; else S.inv.splice(i, 1);
+  S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1]); S.fatigue = clamp100(S.fatigue + f[2]);
+  sel = null; renderSheet(); $('desc').textContent = f[4] || (eul(ITEMS[id].n) + (ITEMS[id].c === '음료' ? ' 마셨다.' : ' 먹었다.')); save();
+}
+function sleep() {
+  if (S.fatigue > 70) { $('desc').textContent = '아직 잠이 오지 않는다.'; return; }
+  closeSheet(); fade('문 잠그고 잤다.', () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); });
+}
+let moodKey = '';
+function moods() {                                      // 문제가 있을 때만 뜬다
+  const L = []; const add = (v, a, b) => { if (v < 35) L.push([v < 15 ? b : a, v < 15]); };
+  add(S.thirst, '목마름', '심한 갈증'); add(S.hunger, '배고픔', '굶주림'); add(S.fatigue, '졸림', '탈진');
+  if (S.inf > 0) L.push(['감염 ' + Math.ceil(S.inf) + '%', S.inf >= 50]);
+  if (S.hp < 60) L.push([S.hp < 30 ? '중상' : '다침', S.hp < 30]);
+  if (invWeight() > carry() * 0.8) L.push(['짐이 무겁다', false]);
+  const key = L.join('|'); if (key === moodKey) return; moodKey = key;
+  const el = $('mood'); el.textContent = ''; for (const [t, bad] of L) { const s = document.createElement('span'); s.textContent = t; if (bad) s.className = 'bad'; el.appendChild(s); }
+}
+
+/* ---------- 가방과 보관함 화면 ---------- */
+let sel = null;
+function select(id) { sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), lab = id.slice(0, 2) === 'n:' ? '읽기' : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : ''; $('desc').textContent = id.slice(0, 2) === 'n:' ? it.n : it.n + ' — ' + it.d; b.style.display = lab ? 'block' : 'none'; b.textContent = lab; }
+let sheetOpen = false, sheetObj = null;
+function rowsOf(list) { const m = new Map(); for (const id of list) m.set(id, (m.get(id) || 0) + 1); return [...m.entries()].sort((a, b) => ITEMS[a[0]].c.localeCompare(ITEMS[b[0]].c, 'ko') || ITEMS[a[0]].n.localeCompare(ITEMS[b[0]].n, 'ko')); }
+function fillList(el, list, onTap, empty) {
+  el.textContent = '';
+  const rows = rowsOf(list); if (!rows.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = empty; el.appendChild(p); return; }
+  for (const [id, n] of rows) {
+    const it = ITEMS[id], b = document.createElement('button'); b.className = 'row';
+    const c = document.createElement('span'); c.className = 'cat'; c.textContent = it.c;
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = it.n + (n > 1 ? ' ×' + n : '');
+    const w = document.createElement('span'); w.className = 'wt'; w.textContent = (it.w * n).toFixed(2).replace(/\.?0+$/, '') + 'kg';
+    b.append(c, nm, w);
+    let hold = 0, held = false;
+    b.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; if (el.id === 'ilist') select(id); else { $('desc').textContent = id.slice(0, 2) === 'n:' ? it.n + ' — 가방에 담으면 읽을 수 있다.' : it.n + ' — ' + it.d; $('useb').style.display = 'none'; } }, 380); });
+    b.addEventListener('pointerup', () => clearTimeout(hold)); b.addEventListener('pointerleave', () => clearTimeout(hold));
+    b.addEventListener('click', () => { if (held) return; onTap(id); });
+    el.appendChild(b);
+  }
+}
+function renderSheet() {
+  scanInv();
+  const w = invWeight(); $('wt').textContent = w.toFixed(1) + ' / ' + carry() + 'kg'; $('wt').className = w > carry() * 0.8 ? 'heavy' : '';
+  const hasC = !!sheetObj; $('csec').style.display = hasC ? 'block' : 'none';
+  if (hasC) {
+    const L = lootOf(sheetObj); $('ctitle').textContent = sheetObj.label; $('takeall').style.display = L.length ? 'block' : 'none';
+    fillList($('clist'), L, id => { $('useb').style.display = 'none'; if (invWeight() + ITEMS[id].w > carry()) { $('desc').textContent = '더는 들 수 없다. 가방이 ' + carry() + 'kg을 넘는다.'; return; } L.splice(L.indexOf(id), 1); S.inv.push(id); renderSheet(); }, '비어 있다.');
+  }
+  fillList($('ilist'), S.inv, id => { if (!sheetObj) { select(id); return; } S.inv.splice(S.inv.indexOf(id), 1); lootOf(sheetObj).push(id); renderSheet(); }, '가방이 비어 있다.');
+  $('sleepb').style.display = hasC && sheetObj.home && sheetObj.cont === 'bed' ? 'block' : 'none';
+  if (!sel || S.inv.indexOf(sel) < 0) { sel = null; $('useb').style.display = 'none'; }
+  $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나 마실 수 있습니다.' : '물건을 누르면 설명이 나오고, 먹거나 마실 수 있습니다.';
+}
+function openSheet(o) { sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('sheet').style.display = 'flex'; renderSheet(); }
+function closeSheet() { sheetOpen = false; sheetObj = null; $('sheet').style.display = 'none'; save(); }
+$('sheetx').addEventListener('click', closeSheet);
+$('useb').addEventListener('click', () => { if (sel) useItem(sel); });
+$('sleepb').addEventListener('click', sleep);
+$('bag').addEventListener('click', () => { if (started && !busy) sheetOpen ? closeSheet() : openSheet(null); });
+$('takeall').addEventListener('click', () => { const L = lootOf(sheetObj); let left = false; for (const id of L.slice()) { if (invWeight() + ITEMS[id].w > carry()) { left = true; continue; } L.splice(L.indexOf(id), 1); S.inv.push(id); } renderSheet(); if (left) $('desc').textContent = '무거워서 일부는 두고 왔다.'; });
+$('act').addEventListener('click', act);
+window.addEventListener('keydown', e => { if (!started) return; if (e.code === 'KeyE') sheetOpen ? closeSheet() : act(); if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); sheetOpen ? closeSheet() : openSheet(null); } if (e.code === 'Escape' && sheetOpen) closeSheet(); });
+
+/* ---------- 실내 그리기 ---------- */
+const BQ = [0, 0, 0, 0, 0, 0, 0, 0], BXW = [{ i: 1, j: 2, len: 1, col: '' }, { i: 2, j: 3, len: 1, col: '' }];
+let bare = false, dimF = false;
+function box(x0, y0, x1, y1, z0, h, col, top) {
+  BQ[0] = x0; BQ[1] = y0; BQ[2] = x1; BQ[3] = y0; BQ[4] = x1; BQ[5] = y1; BQ[6] = x0; BQ[7] = y1;
+  if (dimF) { col = shade(col, 0.42); top = shade(top || col, top ? 0.42 : 1); }
+  BXW[0].len = y1 - y0; BXW[0].col = shade(col, 0.74); BXW[1].len = x1 - x0; BXW[1].col = shade(col, 0.92);
+  const lift = z0 * HK * Z, hz = h * HK * Z; OY -= lift;
+  bare = !!box.bare; drawPrism(BQ, hz, BXW, 1, null); bare = false;
+  roofPath(BQ, hz); g.fillStyle = top || col; g.fill(); if (!box.bare) { g.strokeStyle = 'rgba(20,24,30,.38)'; g.lineWidth = LW; g.stroke(); }
+  OY += lift;
+}
+function face(x0, y0, x1, y1, z0, z1, col) {      // 벽면에 붙는 네모(창문)
+  g.fillStyle = dimF ? shade(col, 0.42) : col; g.beginPath(); g.moveTo(SX(x0, y0), SY(x0, y0) - z0 * HK * Z); g.lineTo(SX(x1, y1), SY(x1, y1) - z0 * HK * Z); g.lineTo(SX(x1, y1), SY(x1, y1) - z1 * HK * Z); g.lineTo(SX(x0, y0), SY(x0, y0) - z1 * HK * Z); g.closePath(); g.fill();
+}
+function deco(x0, y0, x1, y1, z, h, c, k) {            // 보이는 두 면(남쪽·동쪽)에 그리는 무늬: s 나무 상자 살, d 서랍, g 유리
+  const dk = shade(c, 0.62), z1 = z + h, mx = (x0 + x1) / 2;
+  if (k === 's') { for (const t of [0.33, 0.66]) { face(x0, y1, x1, y1, z + h * t - 0.025, z + h * t + 0.025, dk); face(x1, y0, x1, y1, z + h * t - 0.025, z + h * t + 0.025, dk); } face(x0, y1, x0 + 0.07, y1, z, z1, dk); face(x1 - 0.07, y1, x1, y1, z, z1, dk); face(x1, y0, x1, y0 + 0.07, z, z1, dk); }
+  else if (k === 'd') { face(x0, y1, x1, y1, z + h * 0.5 - 0.02, z + h * 0.5 + 0.02, dk); face(mx - 0.1, y1, mx + 0.1, y1, z + h * 0.7, z + h * 0.7 + 0.05, '#e9e4d8'); face(mx - 0.1, y1, mx + 0.1, y1, z + h * 0.22, z + h * 0.22 + 0.05, '#e9e4d8'); face(x1, y0, x1, y1, z + h * 0.5 - 0.02, z + h * 0.5 + 0.02, dk); }
+  else if (k === 'p' || k === 'q') {                     // p 진열대 상품, q 유리 안 상품
+    if (k === 'q') { face(x0 + 0.05, y1, x1 - 0.05, y1, z + 0.05, z1 - 0.05, '#d6eef2'); face(x1, y0 + 0.05, x1, y1 - 0.05, z + 0.05, z1 - 0.05, '#bfe0e6'); }
+    const C = ['#c94f3d', '#3d7fc9', '#d9b13b', '#4f9f62', '#e8e4da', '#e08a3a', '#7a5a8a'], rows = Math.max(1, Math.round(h / 0.42)), seed = Math.round(x0 * 3 + y0 * 5);
+    for (let r = 0; r < rows; r++) { const zb = z + 0.08 + r * (h / rows); for (let i = 0; i < 5; i++) { const hh2 = (h / rows) * (0.45 + ((i * 3 + r + seed) % 3) * 0.12); face(x0 + 0.06 + i * (x1 - x0 - 0.1) / 5, y1, x0 + 0.02 + (i + 1) * (x1 - x0 - 0.1) / 5, y1, zb, zb + hh2, C[(i * 2 + r * 3 + seed) % 7]); face(x1, y0 + 0.06 + i * (y1 - y0 - 0.1) / 5, x1, y0 + 0.02 + (i + 1) * (y1 - y0 - 0.1) / 5, zb, zb + hh2, shade(C[(i + r * 2 + seed) % 7], 0.82)); } }
+  }
+  else if (k === 'h') { face(mx - 0.015, y1, mx + 0.015, y1, z + 0.05, z1 - 0.05, dk); face(mx - 0.09, y1, mx - 0.05, y1, z + h * 0.42, z + h * 0.58, '#6b5a4a'); face(mx + 0.05, y1, mx + 0.09, y1, z + h * 0.42, z + h * 0.58, '#6b5a4a'); face(x0, y1, x1, y1, z, z + 0.1, dk); face(x1, y0, x1, y1, z, z + 0.1, dk); }
+  else if (k === 'f') { face(x0, y1, x1, y1, z + h * 0.62 - 0.015, z + h * 0.62 + 0.015, dk); face(x0 + 0.08, y1, x0 + 0.12, y1, z + h * 0.68, z + h * 0.9, '#8c9499'); face(x0 + 0.08, y1, x0 + 0.12, y1, z + h * 0.3, z + h * 0.55, '#8c9499'); }
+  else if (k === 'b') { for (let r = 0; r < 4; r++) { face(x0 + 0.05, y1, x1 - 0.05, y1, z + 0.12 + r * 0.45, z + 0.5 + r * 0.45, '#4a3a2a'); for (let i = 0; i < 7; i++) { const hh = 0.24 + ((i * 3 + r * 5) % 4) * 0.03; face(x0 + 0.07 + i * 0.12, y1, x0 + 0.17 + i * 0.12, y1, z + 0.13 + r * 0.45, z + 0.13 + r * 0.45 + hh, ['#b5482f', '#3d6fb0', '#d9b13b', '#4f7f52', '#e8e4da', '#7a5a8a'][(i * 5 + r * 3 + Math.round(x0)) % 6]); } } }
+  else if (k === 'w') { face(x0, y1, x1, y1, z1 - 0.14, z1 - 0.02, '#aeb6bb'); face(x0 + 0.24, y1, x1 - 0.24, y1, z + 0.14, z + 0.6, '#4d5a66'); face(x0 + 0.3, y1, x1 - 0.3, y1, z + 0.2, z + 0.54, '#8fb4c4'); }
+  else if (k === 'v') { face(x0 + 0.08, y1, x1 - 0.3, y1, z + 0.6, z1 - 0.15, '#f1ead8'); for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) face(x0 + 0.11 + i * 0.13, y1, x0 + 0.2 + i * 0.13, y1, z + 0.7 + r * 0.36, z + 0.95 + r * 0.36, ['#c94f3d', '#3d7fc9', '#d9b13b', '#4f9f62'][(i + r) % 4]); face(x1 - 0.24, y1, x1 - 0.08, y1, z + 0.9, z + 1.3, '#2b2d31'); face(x0 + 0.1, y1, x1 - 0.1, y1, z + 0.15, z + 0.4, '#2b2d31'); }
+  else if (k === 'g') { face(x0 + 0.05, y1, x1 - 0.05, y1, z + 0.05, z1 - 0.05, '#d6eef2'); face(x1, y0 + 0.05, x1, y1 - 0.05, z + 0.05, z1 - 0.05, '#bfe0e6'); }
+}
+function drawFur(o) {
+  const x = o.x, y = o.y, c = o.c;
+  if (o.k === 'fridge') {                               // 집 냉장고는 작게, 가게 냉장고는 유리문에 음료가 보이게
+    const sm = { home: 1, dorm: 1, hroom: 1, hotel: 1, unit: 1, unitb: 1 }[o.room], hh = sm ? 0.95 : 1.8, y0 = y + (o.fy ? 0.18 : 0.12), y1 = y0 + 0.7; box(x + 0.1, y0, x + 0.9, y1, 0, hh, sm || o.room === 'elec' ? c : '#3a4148');
+    if (sm || o.room === 'elec') deco(x + 0.1, y0, x + 0.9, y1, 0, hh, c, 'f');
+    else { face(x + 0.15, y1, x + 0.85, y1, 0.15, hh - 0.12, '#cfe6ec'); for (let r = 0; r < 4; r++) { face(x + 0.15, y1, x + 0.85, y1, 0.15 + r * 0.4, 0.19 + r * 0.4, '#6f8794'); for (let i = 0; i < 5; i++) face(x + 0.19 + i * 0.13, y1, x + 0.28 + i * 0.13, y1, 0.2 + r * 0.4, 0.42 + r * 0.4, ['#c94f3d', '#3d7fc9', '#d9b13b', '#4f9f62', '#e8e4da'][(i + r * 2 + o.x) % 5]); } face(x + 0.9, y0 + 0.05, x + 0.9, y1 - 0.05, 0.15, hh - 0.12, '#a9c7d6'); }
+    return;
+  }
+  if (o.parts) { const bl = BLANKET[(hash2(o.x * 7 + 3, strHash(o.room || '') % 50) * BLANKET.length) | 0]; for (const p of o.parts) { const x0 = x + p[0], x1 = x + p[2], y0 = y + (o.fy ? 1 - p[3] : p[1]), y1 = y + (o.fy ? 1 - p[1] : p[3]); box(x0, y0, x1, y1, p[4], p[5], p[6] === 'BL' ? bl : p[6]); if (p[7]) deco(x0, y0, x1, y1, p[4], p[5], p[6], p[7]); } return; }
+  if (o.k === 'bedh' || o.k === 'bedf') { const b = BLANKET[Math.floor(hash2(o.x, Math.floor((o.y - (o.k === 'bedf' ? (IN.o[(o.y - 1) * IN.w + o.x] && IN.o[(o.y - 1) * IN.w + o.x].k === 'bedh' ? 1 : -1) : 0)))) * BLANKET.length)]; box(x + 0.04, y, x + 0.96, y + 1, 0, 0.32, '#8f7a5f'); box(x + 0.06, y, x + 0.94, y + 1, 0.32, 0.16, o.k === 'bedh' ? '#e6e2d8' : b); if (o.k === 'bedh') box(x + 0.2, y + 0.12, x + 0.8, y + 0.5, 0.48, 0.1, '#f2efe8'); }
+  else if (o.k === 'desk' || o.k === 'sdesk') { box(x + 0.05, y + 0.05, x + 0.95, y + 0.95, 0, o.k === 'desk' ? 0.72 : 0.7, c, shade(c, 1.12)); if (o.k === 'sdesk') box(x + 0.05, y + 0.05, x + 0.95, y + 0.2, 0.7, 0.45, c); else if (o.rnd > 0.4) box(x + 0.3, y + 0.25, x + 0.7, y + 0.6, 0.72, 0.06, o.rnd > 0.7 ? '#3b3f46' : '#e8e4da'); }
+  else if (o.k === 'washer') { box(x + 0.06, y + 0.1, x + 0.94, y + 0.9, 0, 0.85, c); box(x + 0.06, y + 0.1, x + 0.94, y + 0.9, 0.86, 0.84, shade(c, 0.96)); face(x + 0.25, y + 0.9, x + 0.75, y + 0.9, 0.2, 0.65, '#4d5a66'); face(x + 0.25, y + 0.9, x + 0.75, y + 0.9, 1.06, 1.5, '#4d5a66'); }
+  else if (o.k === 'fridge') { box(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0, o.h, c); face(x + 0.9, y + 0.2, x + 0.9, y + 0.3, 0.3, 0.7, '#9aa0a6'); }
+  else if (o.k === 'vend') { box(x + 0.05, y + 0.1, x + 0.95, y + 0.9, 0, o.h, c); face(x + 0.95, y + 0.2, x + 0.95, y + 0.8, 0.7, 1.7, '#e9dcc0'); }
+  else if (o.k === 'elev') { box(x, y, x + 1, y + 0.5, 0, o.h, c); face(x + 0.08, y + 0.5, x + 0.92, y + 0.5, 0, 2.1, '#8d949a'); face(x + 0.49, y + 0.5, x + 0.51, y + 0.5, 0, 2.1, '#5c6268'); }
+  else if (o.k === 'stairs') { box(x, y, x + 1, y + 1, 0, o.h, c, '#c9c4b8'); }
+  else if (o.k === 'fire') { box(x + 0.15, y, x + 0.85, y + 0.28, 0.25, 1.1, c); face(x + 0.3, y + 0.28, x + 0.7, y + 0.28, 0.7, 1.15, '#e6d9c4'); }
+  else if (o.k === 'trash') { box(x + 0.08, y + 0.2, x + 0.48, y + 0.8, 0, o.h, '#6f8f7a'); box(x + 0.52, y + 0.2, x + 0.92, y + 0.8, 0, o.h, '#6f7f9a'); }
+  else if (o.k === 'sofa') { box(x, y + 0.1, x + 1, y + 0.9, 0, 0.42, c); box(x, y + 0.1, x + 1, y + 0.32, 0.42, 0.4, shade(c, 0.92)); }
+  else if (o.k === 'books' || o.k === 'lshelf') { box(x + 0.02, y + 0.05, x + 0.98, y + 0.45, 0, o.h, c); for (let s = 0; s < 4; s++) face(x + 0.08, y + 0.45, x + 0.92, y + 0.45, 0.2 + s * 0.42, 0.5 + s * 0.42, o.k === 'books' ? ['#a85c4f', '#4f6f8a', '#c9b27a', '#5f7a5a'][s] : '#c9cdd1'); }
+  else if (o.k === 'closet') { box(x + 0.05, y + 0.08, x + 0.95, y + 0.92, 0, o.h, c); face(x + 0.95, y + 0.49, x + 0.95, y + 0.51, 0.1, 1.8, '#8f7a5f'); }
+  else if (o.k === 'water') { box(x + 0.22, y + 0.2, x + 0.78, y + 0.75, 0, o.h, c); box(x + 0.3, y + 0.28, x + 0.7, y + 0.66, o.h, 0.35, '#9fc4dc'); }
+  else if (o.v === 'train') { const dr = o.x % 5 === 1; box(x, y + 0.15, x + 1, y + 1, 0.25, 2.05, c, '#c2c7cb'); if (dr) { face(x + 0.12, y + 0.15, x + 0.88, y + 0.15, 0.3, 1.9, '#3a4147'); } else { face(x, y + 0.15, x + 1, y + 0.15, 1.15, 1.85, '#5f7f95'); face(x, y + 0.15, x + 1, y + 0.15, 0.72, 0.9, '#3d6fb0'); } }
+  else if (o.v === 'gate') { box(x + 0.3, y + 0.05, x + 0.7, y + 0.95, 0, 1.0, c, '#a5acb0'); }
+  else if (o.v === 'gen') { box(x + 0.05, y + 0.1, x + 0.95, y + 0.9, 0, 1.0, c); box(x + 0.6, y + 0.3, x + 0.8, y + 0.5, 1.0, 0.5, '#3a3d42'); }
+  else if (o.v === 'junk') { box(x + 0.1, y + 0.2, x + 0.9, y + 0.8, 0, 0.5, c); box(x + 0.2, y + 0.3, x + 0.7, y + 0.7, 0.5, o.h - 0.5, '#8a7a5a'); }
+  else if (o.v === 'tread') { box(x + 0.15, y + 0.05, x + 0.85, y + 0.95, 0, 0.22, '#2f3136', '#3f4248'); box(x + 0.2, y + 0.05, x + 0.8, y + 0.2, 0.22, 1.0, '#4a4e55'); }
+  else if (o.v === 'screen') { box(x, y, x + 1, y + 0.14, 0, o.h, c); }
+  else if (o.v === 'plant') { box(x + 0.25, y + 0.25, x + 0.75, y + 0.75, 0, 0.4, '#8a6f52'); box(x + 0.12, y + 0.12, x + 0.88, y + 0.88, 0.4, o.h - 0.4, c, shade(c, 1.15)); }
+  else if (o.v === 'kara') { box(x + 0.15, y + 0.05, x + 0.85, y + 0.5, 0, 1.1, c); box(x + 0.1, y + 0.05, x + 0.9, y + 0.18, 1.1, 0.5, '#1d1b24'); face(x + 0.16, y + 0.18, x + 0.84, y + 0.18, 1.15, 1.55, karaT > 0 ? '#d7a84a' : '#5a6a8a'); }
+  else if (o.v === 'pp') { box(x, y + 0.1, x + 1, y + 0.9, 0.55, 0.2, c, '#3a86a8'); box(x + 0.45, y + 0.1, x + 0.55, y + 0.9, 0.75, 0.12, '#e9eef0'); }
+  else if (o.k === 'exit') { box(x, y + 0.7, x + 1, y + 1, 0, o.h, c); for (let s = 0; s < 6; s++) face(x + 0.04, y + 0.7, x + 0.96, y + 0.7, 0.1 + s * 0.33, 0.14 + s * 0.33, shade(c, 0.82)); }
+  else box(x + 0.06, y + 0.06, x + 0.94, y + 0.94, 0, o.h, c, shade(c, 1.1));
+}
+function drawIn() {
+  Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
+  if (Math.round(Z * D) !== sprZ) buildSprites(Math.round(Z * D));
+  camX = pl.x; camY = pl.y;
+  /* 화면 떨림 방지: 카메라를 그림 점 단위로 맞추고, 캐릭터와 배경이 같은 반올림을 쓰게 한다 */
+  OX = (Math.round(W / 2 * D) - Math.round((camX - camY) * Z * D)) / D; OY = (Math.round(H * 0.56 * D) - Math.round((camX + camY) * Z * 0.5 * D)) / D;
+  screen(); g.fillStyle = '#262a31'; g.fillRect(0, 0, W, H);
+  const w = IN.w, h = IN.h; computeVis();
+  ground();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const t = IN.t[y * w + x]; if (t !== 1 && t !== 3) continue; const s = stOf(x, y); if (!s) continue; const c = FLOORC[IN.room[y * w + x]] || '#b7bab5'; g.fillStyle = s === 2 ? c : shade(c, 0.42); g.fillRect(x, y, 1.03, 1.03); const fp = FLOORP[IN.room[y * w + x]];
+    if (fp) { const dm = s === 2 ? 1 : 0.42, hh = hash2(x, y);
+      if (fp === 1) { for (let k = 0; k < 3; k++) { g.fillStyle = shade(c, [1.03, 0.93, 0.98][(k + x * 2 + y) % 3] * dm); g.fillRect(x, y + k / 3, 1.03, 0.35); } g.fillStyle = shade(c, 0.78 * dm); for (let k = 0; k < 3; k++) { g.fillRect(x, y + k / 3, 1.03, 0.05); g.fillRect(x + ((x * 7 + y * 3 + k * 2) % 5) * 0.2, y + k / 3, 0.05, 0.34); } }
+      else if (fp === 2) { if ((x + y) & 1) { g.fillStyle = shade(c, 0.94 * dm); g.fillRect(x, y, 1.03, 1.03); } g.fillStyle = shade(c, 0.82 * dm); g.fillRect(x, y, 1.03, 0.06); g.fillRect(x, y, 0.06, 1.03); g.fillRect(x, y + 0.5, 1.03, 0.04); g.fillRect(x + 0.5, y, 0.04, 1.03); }
+      else if (fp === 3) { g.fillStyle = shade(c, 0.9 * dm); g.fillRect(x + hh * 0.6, y + hash2(y, x) * 0.6, 0.4, 0.25); g.fillStyle = shade(c, 0.8 * dm); g.fillRect(x + hash2(x + 9, y) * 0.8, y + hash2(y + 5, x) * 0.8, 0.14, 0.1); if (hh < 0.2) g.fillRect(x + 0.1, y + 0.45, 0.8, 0.04); if (y % 5 === 2) { g.fillStyle = shade('#d9b13b', 0.9 * dm); g.fillRect(x, y + 0.9, 0.6, 0.08); } }
+      else { g.fillStyle = shade(c, 0.93 * dm); if ((x + y) & 1) g.fillRect(x, y, 1.03, 1.03); g.fillStyle = shade(c, 0.86 * dm); g.fillRect(x + hh * 0.7, y + hash2(y, x + 3) * 0.7, 0.12, 0.12); } }
+    if (s && !IN.o[y * w + x]) { const hf = hash2(x * 11 + 5, y * 7 + 3 + IN.doors.length), dm2 = s === 2 ? 1 : 0.42, rm = IN.room[y * w + x];   // 바닥에 떨어진 것들
+      if (hf < 0.035 && S.floor !== 9) { g.fillStyle = shade('#6e2323', dm2); g.fillRect(x + 0.2, y + 0.3, 0.5, 0.3); g.fillRect(x + 0.35, y + 0.2, 0.3, 0.55); g.fillRect(x + 0.7, y + 0.6, 0.15, 0.12); g.fillRect(x + 0.1, y + 0.75, 0.1, 0.08); }
+      else if (hf < 0.11) { g.fillStyle = shade('#e8e4da', dm2); g.fillRect(x + hf * 6, y + 0.3, 0.22, 0.3); if (hf < 0.07) g.fillRect(x + 0.55, y + 0.6, 0.3, 0.2); g.fillStyle = shade('#9aa3a8', dm2); g.fillRect(x + hf * 6 + 0.04, y + 0.38, 0.14, 0.03); }
+      else if (hf < 0.16 && WALLC[rm] === '#d9cdb8') { g.fillStyle = shade(['#3d6fb0', '#b5482f', '#4f7f52', '#8a8f96'][(hf * 400) & 3], dm2); g.fillRect(x + 0.25, y + 0.35, 0.45, 0.3); g.fillRect(x + 0.2, y + 0.45, 0.2, 0.3); }
+      else if (hf > 0.94) { g.fillStyle = shade(c, 0.72 * dm2); g.fillRect(x + 0.1, y + 0.2, 0.7, 0.08); g.fillRect(x + 0.3, y + 0.5, 0.5, 0.06); } } }
+
+  g.fillStyle = 'rgba(20,26,34,.28)'; g.beginPath(); g.ellipse(pl.x, pl.y, 0.42, 0.42, 0, 0, 7); g.fill();
+  screen();
+  const pd = Math.floor(pl.x) + Math.floor(pl.y);
+  for (let d = 0; d <= w + h - 2; d++) {
+    for (let x = Math.max(0, d - h + 1); x <= Math.min(w - 1, d); x++) {
+      const y = d - x, t = IN.t[y * w + x];
+      if (t === 2) {
+        const tall = y === 0 || x === 0;
+        const s = Math.max(stOf(x + 1, y), stOf(x, y + 1), stOf(x - 1, y), stOf(x, y - 1), stOf(x + 1, y + 1), stOf(x - 1, y - 1), stOf(x + 1, y - 1), stOf(x - 1, y + 1));
+        if (!s) continue; dimF = s === 1;
+        const wr = (y + 1 < h && IN.room[(y + 1) * w + x]) || (x + 1 < w && IN.room[y * w + x + 1]) || '', wc = WALLC[wr] || '#d8d1c1';
+        box.bare = true; box(x, y, x + 1, y + 1, 0, tall ? 2.6 : 1.0, wc, tall ? '#ece7db' : shade(wc, 0.5)); box.bare = false;
+        if (tall && y === 0 && tileAt(x, 1) === 1) { face(x, 1, x + 1, 1, 0.16, 0.95, shade(wc, 0.93)); face(x, 1, x + 1, 1, 0.95, 1.0, shade(wc, 0.8)); face(x, 1, x + 1, 1, 2.46, 2.6, shade(wc, 0.82)); face(x, 1, x + 1, 1, 0, 0.16, shade(wc, 0.55)); if (x % 5 === 4) { face(x + 0.15, 1, x + 0.85, 1, 2.05, 2.35, '#eef0ee'); face(x + 0.2, 1, x + 0.8, 1, 2.08, 2.14, '#9aa3a8'); } const hd = hash2(x * 5 + 3, wr.length * 7 + (out(S.floor) ? S.floor.length : S.floor)); if (x % 5 === 2 && hd < 0.6) { face(x + 0.2, 1, x + 0.8, 1, 1.25, 2.0, ['#b5482f', '#3d6fb0', '#d9b13b', '#4f7f52'][(hd * 40) & 3]); face(x + 0.26, 1, x + 0.74, 1, 1.32, 1.93, '#f1ead8'); face(x + 0.32, 1, x + 0.68, 1, 1.5, 1.75, ['#b5482f', '#3d6fb0', '#d9b13b', '#4f7f52'][(hd * 80) & 3]); } }
+        if (tall && x === 0 && tileAt(1, y) === 1) { face(1, y, 1, y + 1, 0.16, 0.95, shade(wc, 0.86)); face(1, y, 1, y + 1, 2.46, 2.6, shade(wc, 0.75)); face(1, y, 1, y + 1, 0, 0.16, shade(wc, 0.5)); const hw2 = hash2(y * 9 + 1, wr.length + 3); if (hw2 < 0.3) { face(1, y + 0.2, 1, y + 0.8, 1.2, 1.9, ['#b5482f', '#3d6fb0', '#d9b13b', '#4f7f52'][(hw2 * 40) & 3]); face(1, y + 0.27, 1, y + 0.73, 1.28, 1.82, '#f1ead8'); } else if (hw2 < 0.45) { face(1, y + 0.1, 1, y + 0.9, 1.45, 1.52, '#7a6650'); for (let i = 0; i < 4; i++) face(1, y + 0.16 + i * 0.18, 1, y + 0.28 + i * 0.18, 1.52, 1.75 + (i % 2) * 0.1, ['#b5482f', '#3d6fb0', '#e8e4da', '#4f7f52'][i]); } else if (hw2 < 0.55) { face(1, y + 0.35, 1, y + 0.65, 1.6, 1.9, '#f1ead8'); face(1, y + 0.48, 1, y + 0.52, 1.72, 1.86, '#2b2d31'); } }
+        if ((S.floor > 0 || out(S.floor)) && tall && y === 0 && tileAt(x, 1) === 1 && IN.room[w + x] !== 'core' && x % 5 !== 0 && x % 5 !== 2) { face(x + 0.08, 1, x + 0.92, 1, 0.96, 2.24, '#f1ede2'); face(x + 0.12, 1, x + 0.88, 1, 1.0, 2.2, '#a9c7d6'); face(x + 0.12, 1, x + 0.88, 1, 1.55, 1.6, '#e8eef0'); face(x + 0.48, 1, x + 0.52, 1, 1.0, 2.2, '#e8eef0'); if (WALLC[IN.room[w + x]] === '#d9cdb8') { const cc = ['#8a6f8a', '#6f8f7a', '#a8736f', '#6f8fa8'][(x + (out(S.floor) ? S.floor.length : S.floor)) & 3]; face(x + 0.12, 1, x + 0.3, 1, 1.0, 2.2, cc); face(x + 0.7, 1, x + 0.88, 1, 1.0, 2.2, cc); } face(x + 0.06, 1, x + 0.94, 1, 0.9, 0.97, '#d9d4c6'); }
+        if (S.floor > 0 && tall && x === 0 && (y === 7 || y === 8)) { face(1, y + 0.1, 1, y + 0.9, 0.9, 2.2, '#a9c7d6'); }
+        dimF = false;
+      } else if (t === 3) {
+        const dr = IN.dmap[y * w + x], s = Math.max(stOf(x, y), stOf(x, y - 1), stOf(x, y + 1));
+        if (s) { dimF = s === 1;
+          if (dr.st === 'open') { if (dr.n.endsWith('호')) box(x + 0.86, y - 0.75, x + 0.96, y + 0.2, 0, 2.0, '#9a7a55'); }
+          else box(x + 0.04, y + 0.42, x + 0.96, y + 0.58, 0, 2.0, dr.st === 'locked' ? '#8a6f52' : '#9a7a55');
+          dimF = false; }
+      }
+      const o = IN.o[y * w + x]; if (o) { const s = stOf(x, y); if (s) { dimF = s === 1; drawFur(o); dimF = false; } }
+    }
+    drawZomsAt(d);
+    if (d === pd) blit(SPR[pl.dir][pl.moving ? 1 + ((pl.run || keys.ShiftLeft) ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0], pl.x, pl.y);
+  }
+  if (target && target.o && !sheetOpen) {            // 고른 대상 위에 작은 표시
+    const o = target.o, ax = Math.round(SX(o.x + 0.5, o.y + 0.5) * D), ay = Math.round((SY(o.x + 0.5, o.y + 0.5) - (o.h + 0.5) * HK * Z) * D) + (Math.floor(performance.now() / 300) % 2);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#1b1e24'; g.fillRect(ax - 4, ay - 1, 9, 3); g.fillRect(ax - 3, ay + 2, 7, 2); g.fillRect(ax - 1, ay + 4, 3, 2);
+    g.fillStyle = '#f4f1ea'; g.fillRect(ax - 3, ay, 7, 2); g.fillRect(ax - 2, ay + 2, 5, 1); g.fillRect(ax - 1, ay + 3, 3, 1); g.fillRect(ax, ay + 4, 1, 1); screen();
+  }
+  let gr = g.createRadialGradient(W / 2, H * 0.56, Math.min(W, H) * 0.42, W / 2, H * 0.56, Math.max(W, H) * 0.85); gr.addColorStop(0, 'rgba(40,46,52,0)'); gr.addColorStop(1, 'rgba(40,46,52,.34)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  posterize();
+  u.setTransform(UD, 0, 0, UD, 0, 0); u.clearRect(0, 0, W, H);
+  if (Z >= 12) {
+    u.font = '600 11px Pretendard, sans-serif'; u.textAlign = 'center'; u.textBaseline = 'middle';
+    for (const L of IN.labels) {
+      if (!Math.max(stOf(L.x, L.y), stOf(L.x, L.y - 1), stOf(L.x, L.y + 1))) continue;
+      const sx = SX(L.x + 0.5, L.y + 0.5), sy = SY(L.x + 0.5, L.y + 0.5) - 2.3 * HK * Z; if (sx < 30 || sx > W - 30 || sy < 70 || sy > H - 30) continue;
+      const tw = u.measureText(L.n).width + 10; u.fillStyle = L.st === 'locked' ? 'rgba(34,38,43,.9)' : 'rgba(244,241,234,.94)'; u.fillRect(Math.round(sx - tw / 2), Math.round(sy - 8), Math.round(tw), 16);
+      u.fillStyle = L.st === 'locked' ? '#f4f1ea' : '#22262b'; u.fillText(L.n, sx, sy + 0.5);
+    }
+  }
+  if (busy > 0) { busyMax = Math.max(busyMax, busy); u.fillStyle = 'rgba(34,38,43,.85)'; u.fillRect(W / 2 - 41, H * 0.56 - 1.9 * HK * Z - 34, 82, 8); u.fillStyle = '#f4f1ea'; u.fillRect(W / 2 - 40, H * 0.56 - 1.9 * HK * Z - 33, 80 * (1 - busy / busyMax), 6); } else busyMax = 0;
+  drawFx();
+  drawStick();
+}
+
+/* ---------- 이야기: 기록, 일지, 폰 ----------
+   컷신 대신 물건으로 전한다. 층마다 한 장씩 놓인 기록이 건물에서 벌어진 일을 이어 붙이고, 일지는 우리가 겪은 일을 저절로 적는다.
+   NOTES: id → [제목, 본문, 층, 방 종류, 가구, 그 방의 몇 번째 가구]. 층이 null이면 다른 경로로 얻는다. */
+const NOTES = {
+  post: ['도윤 선배의 포스트잇', '"랩에서 며칠 못 올라갈 듯. 냉장고 내 칸 건드리지 마라 ㅡㅡ\n급하면 5층 루멘바이오로 와. — 도윤"\n\n3월 1일에 쓴 거다.', 9, 'home', 'desk', 0],
+  ra: ['9층 공지', '3/1 밤 10시부터 7층 아래로 내려가지 마세요.\n6층부터는 외부인도 드나드는 층입니다. 어제 스포츠플라자에서 누가 쓰러졌대요.\n물은 다목적실 정수기 쓰시고요.\n\n9층 층장', 9, 'lounge', 'counter', 0],
+  share: ['냉장고에 붙은 종이', '먹을 거 여기 모아서 같이 나눠 먹어요!\n\n(다른 글씨) 누가 다 가져감\n(또 다른 글씨) 812호가 들고 가는 거 봄', 8, 'lounge', 'fridge', 0],
+  bar: ['7층 회의록', '안건: 계단 막을지 말지\n찬성 11 / 반대 4\n\n- 밑에서 누가 올라오려고 하면? → 결론 못 냄\n- 책상이랑 캐비닛은 705, 706호에서 뺌', 7, 'study', 'sdesk', 0],
+  kara: ['코인노래방 예약 장부', '3/1 19:00 3번방 4명. 한 명 계속 기침함. 마스크 써 달라니까 짜증 냄\n3/1 21:40 3번방 한 명이 안 나옴. 문 잠겨 있음\n3/1 22:10 사감실 전화함. 안 받음', 6, 'kara', 'counter', 0],
+  lab: ['도윤의 실험 노트', '보건소에서 넘어온 검체 40개. 키트가 전부 두 줄 뜬다. 불량인 줄 알고 세 번 다시 함.\n\n검체를 에탄올로 불활화해서 농축하면 항체 반응이 남음. 5개면 1인분.\n낫는 건 아니고 가라앉히는 정도.\n손소독제로도 됨. 방금 내 팔에 놔 봤는데 열이 좀 내림.\n\n근데 더 만들 검체가 없다.', 5, 'lab', 'desk', 4],
+  board: ['화이트보드 옮겨 적은 것', '1. 옥상: 헬기 기다리기. 18층 사람들이 올라가 있음\n2. 지하 식당: 대기소로 쓰던 곳. 가지 말 것\n3. 정왕역: 4호선 열차 한 대 서 있음. 그냥은 안 움직임. 기관사 열쇠, 전기, 선로 필요\n\n3번에 동그라미가 세 개 쳐져 있다.', 4, 'seminar', 'counter', 0],
+  drone: ['드론 촬영 메모', '배터리 한 팩으로 정왕역 왕복 가능.\n역 광장에 사람 많음. 근데 움직임이 이상함.\n승강장에 열차 있음. 문 열려 있음.\n\n두 번째 비행에서 드론 안 돌아옴. 내 30만 원...', 3, 'startup', 'lshelf', 0],
+  cast: ['방송 원고', '"생활관생은 호실에서 대기해 주십시오. 곧 버스가 도착할 예정입니다."\n\n(뒷장에 연필로)\n버스 안 옴. 그냥 그렇게 읽으라고 함.\n두 번째 방송은 못 하겠다.', 2, 'study', 'sdesk', 0],
+  warden: ['사감 일지', '3/2 06:10 로비에서 학생 둘 쓰러짐. 건강지원실로 옮김\n3/2 07:30 건강지원실 문 밖에서 잠금\n3/2 08:05 현관 셔터 내림. 밖에서 들어오는 걸 막는 게 아니라 안에서 못 나가게 하라는 지시였음\n3/2 08:20 마스터키는 보관함에 둠. 필요한 사람이 쓰길', 1, 'office', 'desk', 0],
+  fever: ['발열 학생 명단', '3/1 20:15 902호 38.9\n3/1 21:00 1104호 39.4\n3/1 23:30 912호 한도윤 38.2 ("연구소에서 잔다고 함")\n3/2 05:50 (이후 기록 없음)', 1, 'health', 'desk', 0],
+  roof: ['리셉션홀에 남은 쪽지', '방역 헬기가 온다는 방송을 들었다는 사람이 있어서 여기서 기다리는 중.\n창가에 의자 놓고 돌아가면서 하늘 보고 있음.\n\n물은 탕비실에 있는 게 전부. 며칠 갈지 모르겠다.', 18, 'recep', 'counter', 0],
+  mess: ['영양사 메모', '3/2 조식 320인분 준비했는데 배식 전에 격리 통보.\n식당을 임시 대기소로 쓴다고 함. 열 나는 학생들이 계속 내려옴.\n문은 밖에서 잠근다고 해서 나는 주방 뒷문으로 나감.\n\n창고에 쌀이랑 김 남아 있음.', 0, 'mess', 'counter', 0],
+  stlog: ['역 운행 일지', '3/2 05:40 4호선 상행 첫차, 정왕역 정차 중 관제에서 대기 지시\n3/2 06:15 전차선 단전. 비상발전기 돌리면 한 편성은 움직임\n3/2 06:30 발전기에 경유 없음. 지난달에 신청했는데 안 옴\n3/2 07:00 기관사가 열쇠 맡기고 화장실 갔는데 안 돌아옴. 열쇠는 열쇠함에 넣어 둠', 'st1', 'soffice', 'desk', 0],
+  gas: ['주유소 알바 메모', '사장님 연락 안 됨. 경유 말통 하나는 보관함에 넣어 둠.\n휘발유는 정전되면 펌프가 안 돌아서 못 뽑음.\n저 이제 집에 갑니다. 시급은 계좌로 주세요.', 'gs', 'gasr', 'counter', 0],
+  pol: ['지구대 근무 일지', '02:10 정왕시장 앞 소란 신고 3건\n02:40 출동 인원 복귀 안 함\n03:30 무전 응답 없음\n\n장비 보관함은 열어 둠. 필요한 사람 쓰세요.', 'pol', 'police', 'desk', 0],
+  cvn: ['편의점 인수인계', '폐기 시간 지난 삼각김밥은 드셔도 됩니다. 저는 못 본 걸로 할게요.\n밤에 누가 문을 계속 두드려요. 손님은 아닌 것 같아요.\n도시락 발주는 안 넣었습니다. 받을 사람이 없을 것 같아서요.', 'cv', 'cvs', 'register', 0],
+  phn: ['의원 접수대 메모', '오늘 발열 환자만 40명 넘음. 해열제 떨어짐.\n원장님이 보건소에 전화했는데 계속 통화 중.\n\n(뒷면) 약품장 열쇠 안 잠갔어요. 필요한 분 가져가세요.', 'ph', 'clinic', 'register', 0],
+  doyun: ['도윤 선배의 휴대폰', '잠금화면에 안 보내진 메시지가 떠 있다.\n\n"912 애들아 내려오지 마. 꼭 내려와야 되면 계단으로만 와.\n1층 사감실 열쇠 보관함에 마스터키 있음. 현관 셔터 그걸로 열려.\n냉장고 내 칸에 있는 거 그냥 너네 먹어라."', null],
+};
+GNOTE.forEach((n, i) => { NOTES['g' + (i + 1)] = n; });
+for (const id in NOTES) ITEMS['n:' + id] = { id: 'n:' + id, n: NOTES[id][0], c: '기록', w: 0, d: NOTES[id][1] };
+const FLAVOR = {
+  8: '8층. 복도에 캐리어가 넘어져 있다. 짐 싸다 만 것 같다.', 7: '7층. 바닥에 가구 끈 자국이 계단 쪽으로 나 있다.', 6: '6층. 러닝머신 한 대가 혼자 돌아가고 있다.',
+  5: '5층. 복도 안쪽 연구소에 불이 켜져 있다.', 4: '4층. 세미나실 화이트보드에 누가 뭘 잔뜩 적어 놨다.', 3: '3층. 창가에 드론 충전기만 있고 드론은 없다.',
+  2: '2층. 방송실 문이 열려 있다. 마이크가 켜져 있다.', 1: '1층 로비. 현관 셔터가 내려와 있다.', 0: '지하. 밥 냄새가 아직 난다. 발소리가 많다.',
+  st1: '정왕역 대합실. 개찰구가 전부 열려 있다. 전광판은 꺼졌다.', st2: '승강장. 열차가 문을 연 채 서 있다.', gs: '주유소 사무실. 계산대 위 라디오에서 잡음만 난다.', pol: '지구대. 무전기가 혼자 지직거린다.', cv: '편의점. 문에 달린 종이 딸랑거렸다.', ph: '의원. 대기실 번호표 기계가 아직 켜져 있다.', mt: '마트. 카트가 통로에 아무렇게나 서 있다.',
+  18: '18층. 리셉션홀 의자들이 전부 창 쪽으로 돌려져 있다.', 10: '10층. 9층이랑 똑같이 생겼는데 문이 다 열려 있다.', w: '여학우 생활관 층. 복도 불이 절반만 켜져 있다.',
+};
+function logAdd(t) { S.log.push([gameDay, Math.floor(gameMin), t]); if (S.log.length > 120) S.log.shift(); }
+function scanInv() {                                    // 가방에 새로 들어온 것 가운데 이야기와 얽힌 것을 챙긴다
+  for (const id of S.inv) {
+    if (id.slice(0, 2) === 'n:' && !S.notes[id.slice(2)]) { const k = id.slice(2); S.notes[k] = 1; logAdd('기록을 주웠다: ' + NOTES[k][0]); readNote(k); }
+    if (id === 'masterkey' && !S.fl.key) { S.fl.key = 1; logAdd('마스터키 획득. 잠긴 문이랑 현관 셔터가 열린다.'); }
+  }
+}
+function readNote(k) { $('rdt').textContent = NOTES[k][0]; $('rdb').textContent = NOTES[k][1]; $('reader').style.display = 'flex'; }
+$('rdx').addEventListener('click', () => { $('reader').style.display = 'none'; });
+let phTab = 0;
+function renderPhone() {
+  const el = $('phl'); el.textContent = ''; [...$('pht').children].forEach((b, i) => b.className = i === phTab ? 'on' : '');
+  const stamp = (d, m) => '3월 ' + (2 + d) + '일 ' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const add = (h, t, fn) => { const b = document.createElement(fn ? 'button' : 'div'); b.className = 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; b.append(s, p); if (fn) b.addEventListener('click', fn); el.appendChild(b); };
+  if (phTab === 0) { if (!S.log.length) add('', '아직 적힌 것이 없다.'); for (let i = S.log.length - 1; i >= 0; i--) add(stamp(S.log[i][0], S.log[i][1]), S.log[i][2]); }
+  if (phTab === 1) { const K = Object.keys(S.notes); if (!K.length) add('', '주운 기록이 없다. 층마다 누군가 남긴 것이 있다.'); for (const k of K) add('기록', NOTES[k][0], () => readNote(k)); $('phc').textContent = K.length + ' / ' + Object.keys(NOTES).length; }
+  if (phTab === 2) { const E = EVENTS.filter(e => e.sms && S.ev[e.id]); if (!E.length) add('', '받은 문자가 없다.'); for (let i = E.length - 1; i >= 0; i--) add(stamp(Math.floor(E[i].t / 1440), E[i].t % 1440), E[i].sms); }
+  if (phTab !== 1) $('phc').textContent = '';
+}
+function togglePhone() { const on = $('phone').style.display !== 'flex'; if (on && sheetOpen) closeSheet(); $('phone').style.display = on ? 'flex' : 'none'; if (on) renderPhone(); }
+$('phb').addEventListener('click', () => { if (started) togglePhone(); });
+$('phx').addEventListener('click', togglePhone);
+[...$('pht').children].forEach((b, i) => b.addEventListener('click', () => { phTab = i; renderPhone(); }));
+
+/* ---------- 가구 옮기기 ----------
+   거처를 꾸미는 기능의 첫 조각. 가구를 끌어다 다른 자리에 놓는다. 문 앞에 놓으면 감염자가 못 지나간다.
+   옮긴 자리는 S.mv에 가구 id별로 남는다(같은 층 안에서만). 제작한 가구나 울타리도 나중에 같은 틀에 얹는다. */
+let hold = null;
+const MV = { desk: 1, sdesk: 1, table: 1, sofa: 1, closet: 1, shoe: 1, lshelf: 1, counter: 1, books: 1, fridge: 1, trash: 1, prop: 1 }, HEAVY = { closet: 1, fridge: 1, counter: 1, lshelf: 1, books: 1 };
+const canMove = o => !!o && MV[o.k] && (!o.v || o.v === 'plant' || o.v === 'pp') && !o.fix;
+function frontTile() { const a = pl.dir * Math.PI / 4, px = Math.floor(pl.x), py = Math.floor(pl.y); for (const r of [0.9, 1.3, 1.7]) { const tx = Math.floor(pl.x + Math.cos(a) * r), ty = Math.floor(pl.y + Math.sin(a) * r); if (tx !== px || ty !== py) return [tx, ty]; } return [px + 1, py]; }
+function grab(o) {
+  if (!canMove(o) || hold) return; hold = o; IN.o[o.y * IN.w + o.x] = null; visKey = ''; flowT = 0;
+  if (!S.fl.mvTip) { S.fl.mvTip = 1; toast('끌고 가서 큰 버튼으로 내려놓는다. 문 앞을 막을 수도 있다. 끄는 소리가 난다.', 4600); }
+}
+function placeHold(force) {
+  if (!hold) return; const w = IN.w; let [tx, ty] = frontTile();
+  const free = (x, y) => tileAt(x, y) === 1 && !IN.o[y * w + x] && !(Math.floor(pl.x) === x && Math.floor(pl.y) === y) && !zoms.some(z => Math.floor(z.x) === x && Math.floor(z.y) === y);
+  if (!free(tx, ty)) {
+    if (!force) { toast('여기는 못 놓는다.'); return; }
+    let ok = false; for (let r = 1; r < 6 && !ok; r++) for (let dy = -r; dy <= r && !ok; dy++) for (let dx = -r; dx <= r && !ok; dx++) if (free(Math.floor(pl.x) + dx, Math.floor(pl.y) + dy)) { tx = Math.floor(pl.x) + dx; ty = Math.floor(pl.y) + dy; ok = true; }
+    if (!ok) return;
+  }
+  hold.x = tx; hold.y = ty; IN.o[ty * w + tx] = hold; S.mv[hold.id] = [tx, ty]; hold = null; visKey = ''; flowT = 0; save();
+}
+$('mvb').addEventListener('click', () => { if (target && target.o && !busy && !sheetOpen) grab(target.o); });
+
+/* ---------- 2막: 정왕역까지 ----------
+   바깥 지도의 실제 장소(지도 데이터의 역, 편의점, 약국, 주유소, 지구대)에 들어갈 수 있다. 안은 생활관과 같은 방식으로 돈다.
+   열차를 움직이려면 셋이 필요하다: 기관사 열쇠(역무실), 전기(주유소 경유 → 기계실 발전기), 선로(승강장의 손수레 치우기). */
+let PLACES = [], wz = [], wzT = 0, trainAsk = 0;
+function setupPlaces() {
+  const st = M.pois.find(p => p.k === 'station'); if (!st || !TIP) return;
+  const ax = (TIP.bb[0] + TIP.bb[2]) / 2, ay = (TIP.bb[1] + TIP.bb[3]) / 2, bx = st.x, by = st.y, at = t => [ax + (bx - ax) * t, ay + (by - ay) * t], used = new Set();
+  const spot = (x, y) => { const b = insideBuilding(x, y); if (!b) return [x, y]; let best = null, bd = 1e9; for (const r of M.roads) for (let i = 0; i < r.p.length; i += 2) { const d = Math.hypot(r.p[i] - x, r.p[i + 1] - y); if (d < bd && !insideBuilding(r.p[i], r.p[i + 1])) { bd = d; best = [r.p[i], r.p[i + 1]]; } } return best || [x, y]; };
+  const pick = (k, t) => { const c = at(t); let best = null, bd = 1e9; for (const p of M.pois) { if (p.k !== k || used.has(p)) continue; const d = Math.hypot(p.x - c[0], p.y - c[1]); if (d < bd) { bd = d; best = p; } } if (best) used.add(best); return best; };
+  const add = (f, n, p) => { if (!p) return; const s = spot(p.x, p.y); PLACES.push({ f, n, x: s[0], y: s[1] }); };
+  add('st1', '정왕역', st); GAS.map(q => ({ n: q[0] + ' 주유소', x: q[1], y: q[2] })).sort((p, q) => Math.hypot(p.x - ax, p.y - ay) - Math.hypot(q.x - ax, q.y - ay)).forEach((q, i) => { const f = 'gs' + (i ? i + 1 : ''); PLAN[f] = PLAN.gs; PLN[f] = q.n; add(f, q.n, q); });   // 나머지 가게는 이제 건물마다 들어간다
+}
+function enterPlace(p) {
+  fade(p.n + '에 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; wz.length = 0; if (p.f === 'st1' && !S.fl.seenSt) { S.fl.seenSt = 1; logAdd('정왕역에 도착했다.'); } switchFloor(p.f); });
+}
+function act2(k) {
+  const I = id => S.inv.indexOf(id);
+  if (k === 'gen') {
+    if (S.fl.power) return toast('발전기는 이미 돌고 있다.'); if (I('diesel') < 0) return toast('연료통이 비어 있다. 경유가 있어야 한다. 주유소에 있을 것이다.', 3600);
+    S.inv.splice(I('diesel'), 1); S.fl.power = 1; noise(pl.x, pl.y, 14, true); toast('발전기가 돈다. 역에 불이 들어왔다. 꽤 시끄럽다.', 3600); logAdd('역 기계실 발전기에 경유를 넣었다. 불이 들어왔다.'); save(); return;
+  }
+  if (k === 'track') {
+    if (S.fl.track) return toast('선로는 이미 비어 있다.');
+    toast('손수레를 선로 밖으로 끌어낸다. 바퀴 소리가 승강장에 울린다.', 3200); noise(pl.x, pl.y, 18, true);
+    busy = 8; busyFn = () => { S.fl.track = 1; noise(pl.x, pl.y, 18, true); toast('선로가 비었다.'); logAdd('승강장 선로를 막고 있던 손수레를 치웠다.'); save(); }; return;
+  }
+  if (k === 'train') {
+    const need = []; if (I('trainkey') < 0) need.push('기관사 열쇠'); if (!S.fl.power) need.push('전기'); if (!S.fl.track) need.push('선로 정리');
+    if (need.length) return toast('아직 못 움직인다. 필요한 것: ' + need.join(', '), 3600);
+    if (!(trainAsk > Date.now())) { trainAsk = Date.now() + 8000; return toast('열차가 떠나면 정왕동으로는 못 돌아온다. 챙길 걸 다 챙겼으면 한 번 더 누른다.', 5200); }
+    S.fl.act2 = 1; S.fl.left = 1; logAdd('정왕역에서 열차를 출발시켰다. 2막 끝.'); CARDS = END2; storyI = 0; started = false; showStory(); save();
+  }
+}
+/* 바깥의 감염자: 저장하지 않고 주변에만 둔다. 역에 가까울수록 많다 */
+function worldTick(dt) {
+  if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt;
+  const st = PLACES[0], ds = st ? Math.hypot(st.x - pl.x, st.y - pl.y) : 1500, want = S.fl.act1 ? Math.round(4 + 9 * (1 - Math.min(1, ds / 1500))) : 0;
+  wzT -= dt;
+  if (wzT <= 0) { wzT = 1.2;
+    for (let i = wz.length - 1; i >= 0; i--) if (Math.hypot(wz[i].x - pl.x, wz[i].y - pl.y) > 75) wz.splice(i, 1);
+    if (wz.length < want) { const a = Math.random() * 6.283, r = 42 + Math.random() * 14, x = pl.x + Math.cos(a) * r, y = pl.y + Math.sin(a) * r; if (!insideBuilding(x, y) && !blocked(x, y)) wz.push({ wz: 1, x, y, hp: 100, st: 'idle', dir: (Math.random() * 8) | 0, step: 0, stun: 0, cd: 0, mem: 0, wt: Math.random() * 3, wa: a + 3.14 }); }
+  }
+  const mask = S.inv.indexOf('mask') >= 0;
+  for (const z of wz) {
+    if (z.stun > 0) { z.stun -= dt; continue; } if (z.cd > 0) z.cd -= dt;
+    const dx = pl.x - z.x, dy = pl.y - z.y, d = Math.hypot(dx, dy);
+    if (d < 16) { z.st = 'chase'; z.mem = 7; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
+    if (z.st === 'chase' && d < 0.8) { if (z.cd <= 0) { z.cd = 1.6; const bite = Math.random() < 0.3; S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); } continue; }
+    let vx, vy, sp; if (z.st === 'chase') { vx = dx / d; vy = dy / d; sp = 2.5; } else { z.wt -= dt; if (z.wt <= 0) { z.wt = 2 + Math.random() * 4; z.wa += (Math.random() - 0.5) * 2; } vx = Math.cos(z.wa); vy = Math.sin(z.wa); sp = 0.6; }
+    const nx = z.x + vx * sp * dt, ny = z.y + vy * sp * dt, bad = (x, y) => !!insideBuilding(x, y) || blocked(x, y);
+    if (!bad(nx, ny)) { z.x = nx; z.y = ny; } else if (!bad(nx, z.y)) z.x = nx; else if (!bad(z.x, ny)) z.y = ny; else z.wa += 1.5;
+    z.step += sp * dt / 1.6 * 6.283; z.dir = ((Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) % 8) + 8) % 8;
+  }
+}
+function drawWz(z) {
+  g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(z.x, z.y), SY(z.x, z.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
+  blit(ZSPR[z.dir][z.stun > 0 ? 0 : 1 + ((Math.floor(z.step / 6.283 * 8) % 8) + 8) % 8], z.x, z.y);
+}
+const propCache = new Map(), tmpP = [];
+function propsOf(cx, cy) {                              // 길가 소품: 가로등, 전봇대, 주차된 차. 길을 따라 24m마다 하나씩, 자리는 늘 같다
+  const key = cx * 4096 + cy; let T = propCache.get(key); if (T) return T; T = []; propCache.set(key, T);
+  const x0 = cx * CELL, y0 = cy * CELL; query(IX.r, M.roads, x0, y0, x0 + CELL, y0 + CELL, tmpP);
+  for (const r of tmpP) { if (r.c < 1 || !(r.w > 3)) continue; const P = r.p; let acc = hash2(P.length, Math.round(P[0])) * 20;
+    for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], ay = P[i + 1], bx = P[i + 2], by = P[i + 3], L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L;
+      for (let d = 13 - acc % 13; d < L; d += 13) { const n = Math.round((acc + d) / 13), side = n & 1 ? 1 : -1, hv = hash2(n * 7 + P.length, Math.round(ax + ay)), kind = hv < 0.1 ? 2 : hv < 0.22 ? 1 : hv < 0.4 ? 3 : hv < 0.55 ? 4 : hv < 0.63 ? 5 : hv < 0.73 ? 6 : hv < 0.82 ? 7 : hv < 0.9 ? 8 : hv < 0.95 ? 10 : 11, off = kind === 3 ? Math.max(0.4, r.w / 2 - 1.2) : kind === 11 ? r.w * 0.15 : kind === 5 ? r.w / 2 - 0.4 : kind === 1 || kind === 2 || kind === 6 ? r.w / 2 + 0.8 : r.w / 2 + 1.6;
+        const px = ax + ux * d - uy * off * side, py = ay + uy * d + ux * off * side; if (px < x0 || px >= x0 + CELL || py < y0 || py >= y0 + CELL || insideBuilding(px, py) || (kind === 3 && r.w < 6)) continue;
+        T.push({ pr: kind, x: px, y: py, ux, uy, v: hv, r: 1 }); }
+      acc += L; } }
+  return T;
+}
+function drawProp(e) {
+  const x = e.x, y = e.y, lf = e.v * 10 % 1 < 0.5;
+  if (e.pr === 1) { box(x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0, 5.2, '#6f777d'); box(lf ? x - 1 : x - 0.08, y - 0.07, lf ? x + 0.08 : x + 1, y + 0.07, 5.2, 0.12, '#5d656b'); box(lf ? x - 1.05 : x + 0.6, y - 0.14, lf ? x - 0.6 : x + 1.05, y + 0.14, 5.02, 0.16, '#f1e7b8'); }
+  else if (e.pr === 2) { box(x - 0.13, y - 0.13, x + 0.13, y + 0.13, 0, 8, '#8a7f72'); box(x - 0.26, y - 0.26, x + 0.26, y + 0.26, 5.6, 0.75, '#9aa0a2'); box(x - 1.1, y - 0.07, x + 1.1, y + 0.07, 7.3, 0.12, '#6b6258'); }
+  else if (e.pr === 3) { const lx = Math.abs(e.ux) > Math.abs(e.uy), a = lx ? 2.15 : 0.9, b2 = lx ? 0.9 : 2.15, col = ['#e9eaec', '#2b2f35', '#8d9297', '#b5332a', '#3a5f8a', '#d9d6cf'][Math.floor(e.v * 60) % 6];
+    g.fillStyle = 'rgba(20,26,34,.25)'; g.beginPath(); g.ellipse(SX(x, y), SY(x, y), Z * (a + b2) * 0.75, Z * (a + b2) * 0.38, 0, 0, 7); g.fill();
+    if (lx) { box(x - 1.5, y - 0.92, x - 0.9, y + 0.92, 0, 0.32, '#1f2124'); box(x + 0.9, y - 0.92, x + 1.5, y + 0.92, 0, 0.32, '#1f2124'); } else { box(x - 0.92, y - 1.5, x + 0.92, y - 0.9, 0, 0.32, '#1f2124'); box(x - 0.92, y + 0.9, x + 0.92, y + 1.5, 0, 0.32, '#1f2124'); }
+    box(x - a, y - b2, x + a, y + b2, 0.28, 0.55, col);
+    const cx0 = lx ? x - 1.05 : x - 0.8, cx1 = lx ? x + 1.2 : x + 0.8, cy0 = lx ? y - 0.8 : y - 1.05, cy1 = lx ? y + 0.8 : y + 1.2; box(cx0, cy0, cx1, cy1, 0.83, 0.5, shade(col, 0.93)); deco(cx0, cy0, cx1, cy1, 0.83, 0.5, col, 'g'); }
+  else if (e.pr === 4) { box(x - 0.5, y - 0.3, x, y + 0.2, 0, 0.45, '#e8e8e4'); box(x, y - 0.2, x + 0.5, y + 0.3, 0, 0.4, '#4a78b5'); box(x - 0.2, y + 0.1, x + 0.3, y + 0.6, 0, 0.35, '#2b2f35'); box(x - 0.42, y - 0.22, x - 0.1, y + 0.1, 0.45, 0.12, '#f4f4f0'); }
+  else if (e.pr === 5) { box(x - 0.2, y - 0.2, x + 0.2, y + 0.2, 0, 0.06, '#2b2f35'); box(x - 0.12, y - 0.12, x + 0.12, y + 0.12, 0.06, 0.55, '#e0662a'); box(x - 0.13, y - 0.13, x + 0.13, y + 0.13, 0.3, 0.1, '#f1ede2'); }
+  else if (e.pr === 6) { for (const k of [0, 1.3]) { const bx = x + e.ux * k, by = y + e.uy * k; box(bx - 0.1, by - 0.1, bx + 0.1, by + 0.1, 0, 0.9, '#d9b13b'); box(bx - 0.11, by - 0.11, bx + 0.11, by + 0.11, 0.6, 0.1, '#2b2f35'); } }
+  else if (e.pr === 7) { const sc = ['#b5482f', '#3a5f8a', '#2f6f4a', '#c79a1e'][Math.floor(e.v * 80) % 4]; box(x - 0.32, y - 0.08, x + 0.32, y + 0.08, 0, 1.05, sc); face(x - 0.26, y + 0.08, x + 0.26, y + 0.08, 0.3, 0.95, '#f6f3ea'); face(x - 0.2, y + 0.08, x + 0.2, y + 0.08, 0.7, 0.8, sc); face(x - 0.2, y + 0.08, x + 0.1, y + 0.08, 0.5, 0.56, '#8c9499'); }
+  else if (e.pr === 8) { box(x - 0.85, y - 0.05, x - 0.4, y + 0.05, 0, 0.62, '#1f2124'); box(x + 0.4, y - 0.05, x + 0.85, y + 0.05, 0, 0.62, '#1f2124'); box(x - 0.65, y - 0.04, x + 0.65, y + 0.04, 0.3, 0.42, ['#3a5f8a', '#b5332a', '#4f7f52'][Math.floor(e.v * 70) % 3]); box(x - 0.45, y - 0.1, x - 0.2, y + 0.1, 0.72, 0.1, '#2b2f35'); box(x + 0.55, y - 0.2, x + 0.62, y + 0.2, 0.72, 0.2, '#8c9499'); }
+  else if (e.pr === 10) { box(x - 0.45, y - 0.45, x + 0.2, y + 0.2, 0, 0.5, '#c4a574'); deco(x - 0.45, y - 0.45, x + 0.2, y + 0.2, 0, 0.5, '#c4a574', 's'); box(x - 0.05, y - 0.05, x + 0.55, y + 0.55, 0, 0.36, '#b8996a'); box(x - 0.35, y - 0.35, x + 0.1, y + 0.1, 0.5, 0.3, '#d2b684'); }
+  else { g.fillStyle = 'rgba(105,32,32,.5)'; g.beginPath(); g.ellipse(SX(x, y), SY(x, y), Z * 1.1, Z * 0.5, 0, 0, 7); g.ellipse(SX(x + 0.9, y + 0.4), SY(x + 0.9, y + 0.4), Z * 0.4, Z * 0.2, 0, 0, 7); g.fill(); }
+}
+function drawPlaceMarks() {                             // 바깥 화면: 들어갈 수 있는 곳의 이름표와 역 방향 화살표
+  u.font = '700 12px Pretendard, sans-serif'; u.textAlign = 'center';
+  query(IX.b, M.blds, pl.x - 38, pl.y - 38, pl.x + 38, pl.y + 38, tmpS); let drawn = 0, locks = 0;
+  tmpS.sort((a, b) => Math.hypot(a.cx - pl.x, a.cy - pl.y) - Math.hypot(b.cx - pl.x, b.cy - pl.y));
+  for (const b of tmpS) {                               // 간판: 가까운 가게부터
+    if (b === TIP) continue;
+    if (b.closed) { const lx = SX(b.cx, b.cy), ly = SY(b.cx, b.cy) - Math.min(b.h || 6, 8) * HK * Z * 0.5; if (locks < 6 && Math.hypot(b.cx - pl.x, b.cy - pl.y) < 26 && lx > 40 && lx < W - 40 && ly > 80 && ly < H - 30) { locks++; u.fillStyle = 'rgba(24,28,34,.8)'; u.fillRect(Math.round(lx - 24), Math.round(ly - 9), 48, 18); u.fillStyle = '#d9b13b'; u.fillRect(Math.round(lx - 18), Math.round(ly - 2), 9, 7); u.strokeStyle = '#d9b13b'; u.lineWidth = 1.6; u.beginPath(); u.arc(Math.round(lx - 13.5), Math.round(ly - 2), 3, Math.PI, 0); u.stroke(); u.fillStyle = '#fff'; u.font = '700 11px Pretendard, sans-serif'; u.fillText('잠김', lx + 7, ly + 4); } continue; }
+    if (drawn > 7 || !b.shops) continue; const sh = bshops(b); if (!sh.length) continue;
+    const sx = SX(b.cx, b.cy), sy0 = SY(b.cx, b.cy) - Math.min(b.h || 6, 8) * HK * Z * 0.55; if (sx < 50 || sx > W - 50 || sy0 < 80 || sy0 > H - 30) continue; drawn++;
+    u.font = '700 11px Pretendard, sans-serif';
+    sh.slice(0, 3).forEach((s, k) => { const tw = u.measureText(s.n).width + 22, sy = sy0 + k * 19, x0 = Math.round(sx - tw / 2), y0 = Math.round(sy - 9); u.fillStyle = 'rgba(20,24,30,.35)'; u.fillRect(x0 + 1, y0 + 2, Math.round(tw), 17); u.fillStyle = '#f6f3ea'; u.fillRect(x0, y0, Math.round(tw), 17); u.fillStyle = SHOP[s.s][1]; u.fillRect(x0, y0, 9, 17); u.fillRect(x0, y0 + 15, Math.round(tw), 2); u.fillStyle = '#22262b'; u.fillText(s.n, sx + 5, sy + 3); }); if (sh.length > 3) { u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(Math.round(sx - 16), Math.round(sy0 + 48), 32, 14); u.fillStyle = '#fff'; u.fillText('+' + (sh.length - 3), sx, sy0 + 59); }
+  }
+  u.font = '600 10px Pretendard, sans-serif';
+  for (const p of M.pois) { if (p.k !== 'bus' || Math.abs(p.x - pl.x) > 30 || Math.abs(p.y - pl.y) > 30) continue; const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < 40 || sx > W - 40 || sy < 80 || sy > H - 20) continue; const t = (p.n || '버스') + ' 정류장', tw = u.measureText(t).width + 10; u.fillStyle = '#3a5f8a'; u.fillRect(sx - 1, sy - 22, 2, 22); u.fillRect(Math.round(sx - tw / 2), Math.round(sy - 36), Math.round(tw), 15); u.fillStyle = '#fff'; u.fillText(t, sx, sy - 25); }
+  u.font = '700 12px Pretendard, sans-serif';
+  for (const b of S.wd || []) { const sx = SX(b.x, b.y), sy = SY(b.x, b.y); u.fillStyle = '#3d5a80'; u.fillRect(sx - 7, sy - 12, 14, 12); u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(sx - 34, sy - 32, 68, 17); u.fillStyle = '#fff'; u.fillText('떨어진 가방', sx, sy - 19); }
+  for (const p of PLACES) { const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < -40 || sx > W + 40 || sy < 0 || sy > H) continue; const tw = u.measureText(p.n).width + 14; u.fillStyle = '#b5482f'; u.fillRect(sx - tw / 2, sy - 44, tw, 20); u.fillRect(sx - 1, sy - 24, 2, 20); u.fillStyle = '#fff'; u.fillText(p.n, sx, sy - 30); }
+  const st = PLACES[0]; if (!st || !S.fl.act1 || S.fl.act2) return; const sx = SX(st.x, st.y), sy = SY(st.x, st.y); if (sx > 60 && sx < W - 60 && sy > 60 && sy < H - 60) return;
+  const a = Math.atan2(sy - H / 2, sx - W / 2), r = Math.min(W, H) / 2 - 46, cx = W / 2 + Math.cos(a) * r * (W / H) * 0.82, cy = H / 2 + Math.sin(a) * r, d = Math.hypot(st.x - pl.x, st.y - pl.y);
+  u.save(); u.translate(cx, cy); u.rotate(a); u.fillStyle = '#b5482f'; u.beginPath(); u.moveTo(14, 0); u.lineTo(-8, -9); u.lineTo(-8, 9); u.fill(); u.restore();
+  const t = '정왕역 ' + (d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d / 10) * 10 + 'm'), tw = u.measureText(t).width + 12; u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(cx - tw / 2, cy + 14, tw, 18); u.fillStyle = '#fff'; u.fillText(t, cx, cy + 27);
+}
+
+/* ---------- 층 이동과 1막 ----------
+   9층에서 1층 현관까지. 6층 계단은 누군가 쌓아 둔 가구로 막혀 있고, 1층 방화문은 5층 사감실의 마스터키로 연다. */
+function switchFloor(nf) { karaT = 0; S.floor = nf; buildFloor(); initZoms(); const ar = arrive(nf); pl.x = camX = ar[0]; pl.y = camY = ar[1]; pl.dir = 2; if (!S.seenF[nf]) { S.seenF[nf] = 1; const t = FLAVOR[nf] || (nf >= 15 && nf <= 17 ? FLAVOR.w : null); if (t) { toast(t, 4200); logAdd(t); } } }
+function goStairs(dir) {
+  if (hold) { toast('이걸 들고 계단은 못 간다.'); return; }
+  if (isB(S.floor)) { const b = bOf(S.floor), n = bFl(S.floor) + dir; if (n < 1 || n > blv(b)) return; fade(n + '층으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => { viaStairs = 1; switchFloor('b' + b.i + (n > 1 ? '_' + n : '')); viaStairs = 0; }); return; }
+  if (out(S.floor)) { const nx = S.floor === 'st1' ? 'st2' : 'st1'; fade(fname(nx) + '으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => { viaStairs = 1; switchFloor(nx); viaStairs = 0; }); return; }
+  const nf = S.floor + dir;
+  if (dir < 0 && S.floor === 7 && !S.fl.bar) {             // 생활관 구역과 아래 공용층 사이: 누군가 계단참을 막아 두었다
+    toast('계단에 책상이랑 캐비닛이 쌓여 있다. 치우는 중. 소리가 엄청 크다.', 3200); noise(pl.x, pl.y, 16, true);
+    busy = 6; busyFn = () => { S.fl.bar = 1; noise(pl.x, pl.y, 16, true); toast('한 명 지나갈 틈이 생겼다.'); logAdd('7층 계단 가구를 치웠다. 엄청 시끄러웠다.'); save(); }; return;
+  }
+  if (nf === 0 && S.inv.indexOf('masterkey') < 0) { toast('지하로 내려가는 방화셔터가 내려와 있다. 마스터키가 있어야 한다.', 3200); return; }
+  fade(fname(nf) + '으로 ' + (dir < 0 ? '내려갔다.' : '올라갔다.'), () => switchFloor(nf));
+}
+function goalText() {
+  if (S.fl.act2) return '신림 편은 준비 중';
+  if (S.fl.act1) { const I = k => S.inv.indexOf(k) >= 0; if (!S.fl.seenSt) return '정왕역으로 간다 (지도 확인)'; if (!I('trainkey')) return I('stationcard') ? '역무실에서 기관사 열쇠를 찾는다' : '대합실의 역무원에게서 출입증을 얻는다'; if (!S.fl.power) return I('diesel') ? '역 기계실 발전기에 경유를 넣는다' : '주유소에서 경유 말통을 구해 온다'; if (!S.fl.track) return '승강장에서 선로를 치운다'; return '열차를 출발시킨다'; }
+  if (S.inv.indexOf('masterkey') >= 0) return S.floor === 1 ? '로비 현관 셔터를 열고 나간다' : '1층 로비 현관으로 간다';
+  if (!S.fl.doyun && S.floor >= 5 && S.floor <= 9) return S.floor === 5 ? '불 켜진 연구소에서 도윤 선배를 찾는다' : '5층 연구소로 도윤 선배를 찾으러 간다';
+  if (S.floor === 7 && !S.fl.bar) return '계단을 막은 가구를 치운다';
+  return S.floor === 1 ? '사감실에서 마스터키를 찾는다' : '1층까지 내려간다';
+}
+let karaT = 0, karaP = null;
+/* 날짜에 걸린 사건: 재난문자는 꺼 두지 않은 모든 폰을 울린다 */
+const EVENTS = [
+  { id: 'a1', t: 560, sms: '[시흥시청] 정왕동 일대에서 원인 불명의 집단 폭력 사태가 발생했습니다. 외출을 삼가고 출입문을 잠그십시오.' },
+  { id: 'a2', t: 840, sms: '[중대본] 수도권 전역에 이동 중지를 권고합니다. 발열, 기침 증상이 있는 사람과의 접촉을 피하십시오.' },
+  { id: 'a3', t: 1440 + 540, sms: '[한국산업기술대] 전 강좌 무기한 휴강. 생활관 사생은 호실에서 대기하십시오. 식당 운영을 중단합니다.' },
+  { id: 'a4', t: 2 * 1440 + 720, sms: '[시흥시청] 통신 장애가 예상됩니다. 물과 식량을 확보하고 구조를 기다리십시오.' },
+  { id: 'w', t: 4 * 1440 + 480, msg: '물이 안 나온다. 받아 둔 물이 전부다.', fn: () => S.fl.nowater = 1 },
+  { id: 'h', t: 5 * 1440 + 900, msg: '헬기 소리가 난다. 건물 안 감염자들이 한꺼번에 움직인다.', fn: () => { for (const z of zoms) { z.st = 'inv'; z.slow = 0; z.tx = 2 + ((Math.random() * 32) | 0); z.ty = 7 + ((Math.random() * 2) | 0); zf.delete(z); } } },
+  { id: 'p', t: 7 * 1440 + 1200, msg: '정전. 냉장고 소리도 멈췄다.', fn: () => S.fl.nopower = 1 },
+];
+function events() {
+  const now = gameDay * 1440 + gameMin;
+  for (const e of EVENTS) { if (S.ev[e.id] || now < e.t) continue; S.ev[e.id] = 1;
+    if (e.fn) e.fn(); if (e.msg) toast(e.msg, 4200);
+    if (e.sms) { showSms(e.sms);
+      if (S.scene === 'in') { if (!S.mute) noise(pl.x, pl.y, 9, true);          // 내 폰
+        for (let k = 0; k < 3; k++) { const x = 2 + ((Math.random() * 32) | 0), y = Math.random() < 0.5 ? 3 : 12; noise(x + 0.5, y + 0.5, 6, true); } } }   // 주인 없는 방의 폰들
+    save(); }
+}
+function showSms(t) { $('smst').textContent = t; $('smsm').style.display = S.mute ? 'none' : 'block'; $('sms').style.display = 'block'; clearTimeout(showSms.h); showSms.h = setTimeout(() => $('sms').style.display = 'none', 9000); }
+$('smsx').addEventListener('click', () => { $('sms').style.display = 'none'; });
+$('smsm').addEventListener('click', () => { S.mute = true; $('sms').style.display = 'none'; toast('폰을 무음으로 돌렸다. 다음부터 내 폰은 울리지 않는다.', 3000); save(); });
+
+/* ---------- 감염자 ----------
+   눈(시선이 닿을 때)과 귀(소리 반경)로 쫓는다. 문은 열지 못하고, 닫힌 문 앞에서는 두드린다. */
+const zf = new WeakMap();                              // 감염자마다의 길 찾기 지도 (저장하지 않는다)
+let sneezeT = 40;
+let zoms = [], fx = [], stepT = 0, atkCd = 0, flow = null, flowT = 0, hitT = 0, swingT = 0;
+function losT(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0, n = Math.ceil(Math.hypot(dx, dy) * 4), ex = Math.floor(x1), ey = Math.floor(y1);
+  for (let i = 1; i < n; i++) { const cx = Math.floor(x0 + dx * i / n), cy = Math.floor(y0 + dy * i / n); if (cx === ex && cy === ey) break; const t = tileAt(cx, cy); if (t === 2 || t === 0 || (t === 3 && IN.dmap[cy * IN.w + cx].st !== 'open')) return false; }
+  return true;
+}
+function bfs(tx, ty) {                                  // 목적지에서 퍼져 나가는 거리 지도
+  const w = IN.w, h = IN.h, D2 = new Int16Array(w * h).fill(-1), q = [tx + ty * w]; D2[q[0]] = 0;
+  for (let i = 0; i < q.length; i++) { const c = q[i], x = c % w, y = (c - x) / w, d = D2[c] + 1;
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const k = nx + ny * w; if (D2[k] >= 0 || solidIn(nx, ny)) continue; D2[k] = d; q.push(k); } }
+  return D2;
+}
+function restoreDrops() { IN.drops = []; for (const d of S.drops) if ((d.f || 9) === S.floor) IN.drops.push({ k: 'drop', x: d.x, y: d.y, id: d.id, cont: 'drop', label: d.label, body: d.body }); }
+function addDrop(x, y, label, items, body) {
+  const tx = Math.floor(x), ty = Math.floor(y), id = 'drop:' + S.seed + ':' + S.drops.length + ':' + ((gameDay * 1440 + gameMin) | 0);
+  S.conts[id] = items; S.drops.push({ x: tx, y: ty, id, label, body: body ? 1 : 0, f: S.floor }); restoreDrops();
+}
+function initZoms() {
+  restoreDrops(); fx = [];
+  const F = S.floor; if (!S.zf) S.zf = {};
+  if (!S.zf[F]) {
+    const A0 = S.zf[F] = [], R = mulberry(strHash(S.seed + 'zoms' + F)), w = IN.w, cor = [], rooms = [], off = [];
+    for (let y = 1; y < IN.h - 1; y++) for (let x = 1; x < w - 1; x++) { if (IN.t[y * w + x] !== 1 || IN.o[y * w + x]) continue; const r = IN.room[y * w + x]; if (r === 'home' || r === 'core' || (IN.home ? Math.hypot(x - IN.home.x, y - IN.home.y) < 9 : (out(F) ? Math.hypot(x - arrive(F)[0], y - arrive(F)[1]) < 7 : Math.hypot(x - 17.5, y - 5) < 6))) continue; (r === 'corridor' ? cor : r === 'office' ? off : rooms).push([x, y]); }
+    const pick = (A, n) => { for (let i = 0; i < n && A.length; i++) { const p = A.splice((R() * A.length) | 0, 1)[0]; A0.push({ x: p[0] + 0.5, y: p[1] + 0.5, hp: 100 }); } };
+    if (out(F)) { pick(cor, F === 'st1' ? 2 : 1); pick(rooms, F === 'st2' ? 9 : F === 'st1' ? 6 : isB(F) ? 2 + (bOf(F).area > 400 ? 2 : 0) : 3); if (F === 'pol' || (isB(F) && bOf(F).m === 'police' && bFl(F) === 1)) A0.push({ x: 7.5, y: 12.5, hp: 140, who: '경찰관' }); if (F === 'st1') A0.push({ x: 16.5, y: 12.5, hp: 130, who: '역무원' }); }
+    else pick(cor, F >= 9 ? 2 : F === 0 ? 5 : Math.min(5, 2 + ((10 - F) >> 1))); if (!out(F)) pick(rooms, F === 0 ? 14 : F <= 5 ? 7 : F > 9 ? 4 : 5); pick(off, 2);
+    if (F === 5) A0.push({ x: 22.5, y: 3.5, hp: 170, who: '도윤 선배' });                       // 불 켜진 연구소 안   // 아래층일수록 많다. 사감실에는 반드시 둘
+  }
+  zoms = S.zf[F]; for (const z of zoms) { z.st = 'idle'; z.dir = z.dir || 0; z.step = 0; z.stun = 0; z.cd = 0; z.mem = 0; z.wt = 1 + Math.random() * 3; z.bt = 0; z.ht = 0; }
+}
+function noise(x, y, r, show) {                         // 소리: 벽 너머로는 절반쯤만 간다
+  if (S.scene === 'world') { for (const z of wz) if (Math.hypot(z.x - x, z.y - y) < r * 2.2) z.st = 'chase', z.mem = 8; return; }
+  if (show) fx.push({ x, y, r, t: 0, a: 0.5 });
+  for (const z of zoms) { const d = Math.hypot(z.x - x, z.y - y); if (d < (losT(x, y, z.x, z.y) ? r : r * 0.55) && z.st !== 'chase') { z.st = 'inv'; z.slow = 0; z.tx = Math.floor(x); z.ty = Math.floor(y); zf.delete(z); } }
+}
+const WEAP = { axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5] };   // [피해, 다음 공격까지]
+function bestWeapon() { let b = null; for (const k in WEAP) if (S.inv.indexOf(k) >= 0 && (!b || WEAP[k][0] > WEAP[b][0])) b = k; return b; }
+function attack(z) {
+  if (atkCd > 0) return; const wp = bestWeapon(), dmg = (wp ? WEAP[wp][0] : 6) * (has('brawl') ? 1.15 : 1); atkCd = wp ? WEAP[wp][1] : 0.7; swingT = 0.18;
+  let dx = z.x - pl.x, dy = z.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; pl.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+  const inW = S.scene === 'world';
+  for (let s = 0; s < (wp ? 4 : 9); s++) { const nx = z.x + dx * 0.15, ny = z.y + dy * 0.15; if (inW ? !!insideBuilding(nx, ny) : solidIn(Math.floor(nx), Math.floor(ny))) break; z.x = nx; z.y = ny; }
+  z.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); z.hp -= dmg; z.st = 'chase'; z.mem = 8; S.fatigue = clamp100(S.fatigue - (wp ? 1.6 : 0.8)); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
+  zfin(z);
+}
+function zfin(z) {
+  const inW = S.scene === 'world';
+  if (z.hp <= 0 && inW) { wz.splice(wz.indexOf(z), 1); if (Math.random() < 0.4 && invWeight() + 0.05 <= carry()) { S.inv.push('sample'); toast('검체를 챙겼다.', 1400); } if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다. 손이 아직 떨린다.'); } save(); return; }
+  if (z.hp <= 0) {
+    zoms.splice(zoms.indexOf(z), 1); const R = Math.random, L = []; if (R() < 0.55) L.push('sample'); for (const it of ['mask', 'lighter', 'coins', 'cigar']) if (R() < 0.22) L.push(it);
+    if (z.who === '경찰관') { L.length = 0; L.push('armkey', 'baton', 'sample'); logAdd('지구대에서 경찰관을 쓰러뜨렸다. 허리에 열쇠가 달려 있다.'); }
+    else if (z.who === '역무원') { L.length = 0; L.push('stationcard', 'sample'); logAdd('대합실에서 역무원을 쓰러뜨렸다. 출입증이 목에 걸려 있다.'); }
+    else if (z.who) { L.length = 0; L.push('n:doyun', 'sample', 'sample', 'idcard'); S.fl.doyun = 1; logAdd('5층 연구소에서 도윤 선배를 찾았다. 선배는 우리를 못 알아봤다.'); toast('도윤 선배다.', 3200); }
+    else if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다. 손이 아직 떨린다.'); }
+    addDrop(z.x, z.y, z.who || '쓰러진 감염자', L, true); save();
+  }
+}
+function die(why) {
+  if (fading) return; closeSheet(); if (hold) placeHold(true); const bag = S.inv.filter(v => v !== 'phone');
+  if (S.scene === 'world' && bag.length) { if (!S.wd) S.wd = []; S.wd.push({ x: pl.x, y: pl.y, L: bag }); }
+  if (S.scene === 'in') { addDrop(pl.x, pl.y, '떨어진 가방', bag); if (why === 'turn') zoms.push({ x: pl.x, y: pl.y, hp: 100, st: 'idle', dir: pl.dir, step: 0, stun: 3, cd: 0, mem: 0, wt: 3, bt: 0, ht: 0, ex: 1 }); }
+  S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라 돌아오지 못했다.' : '쓰러졌다.') + ' 9층 다른 방 학생이 이어서 한다.');
+  fade(why === 'turn' ? '열이 계속 오르더니 정신이 끊겼다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.' : '더는 못 일어났다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.', () => {
+    S.scene = 'in'; S.inv = ['phone', 'mask']; S.hp = 100; S.inf = 0; S.infHold = 0; S.hunger = 60; S.thirst = 60; S.fatigue = 80; passTime(120);
+    S.floor = 9; buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; for (const z of zoms) { z.st = 'idle'; z.mem = 0; }
+    const trs = nextStudent(); toast(MAJORS[S.ch.mj] + ' 학생으로 다시 시작한다. ' + trs + '. 두고 온 가방은 쓰러진 자리에 남아 있다.', 5200);
+  });
+}
+function zomTick(dt) {
+  if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt; if (swingT > 0) swingT -= dt;
+  if (karaT > 0) { const b = Math.floor(karaT / 1.5); karaT -= dt; if (Math.floor(karaT / 1.5) !== b) noise(karaP[0], karaP[1], 22, true); }   // 노래방 반주: 층 전체를 끌어모으는 미끼
+  for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t > 0.7) fx.splice(i, 1); }
+  flowT -= dt; if (flowT <= 0 || !flow) { flowT = 0.3; flow = bfs(Math.floor(pl.x), Math.floor(pl.y)); }
+  const w = IN.w, mask = S.inv.indexOf('mask') >= 0;
+  if (has('rhin')) { sneezeT -= dt; if (sneezeT <= 0) { sneezeT = 50 + Math.random() * 90; noise(pl.x, pl.y, 4.5, true); toast('재채기가 터졌다.', 1400); } }
+  for (const z of zoms) {
+    if (z.stun > 0) { z.stun -= dt; continue; } if (z.cd > 0) z.cd -= dt;
+    const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = d < 10 && losT(z.x, z.y, pl.x, pl.y);
+    if (see) { z.st = 'chase'; z.mem = 6; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); }   // 가까이서 기침을 맞으면 감염도가 오른다
+    else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
+    let F = null, sp = 0;
+    if (z.st === 'chase') { F = flow; sp = 2.5; }
+    else if (z.st === 'inv') { if (!zf.has(z)) zf.set(z, bfs(z.tx, z.ty)); F = zf.get(z); sp = 1.5; }
+    else { z.wt -= dt; if (z.wt <= 0) { z.wt = 3 + Math.random() * 5; z.tx = Math.floor(z.x) + ((Math.random() * 5) | 0) - 2; z.ty = Math.floor(z.y) + ((Math.random() * 5) | 0) - 2; if (!solidIn(z.tx, z.ty) && IN.room[z.ty * w + z.tx] !== 'home') { z.st = 'inv'; zf.delete(z); z.slow = 1; } } continue; }
+    const cx = Math.floor(z.x), cy = Math.floor(z.y), here = F[cx + cy * w];
+    if (z.st === 'chase' && d < 0.8) {                    // 붙었다: 할퀴거나 문다
+      if (z.cd <= 0) { z.cd = 1.6; const bite = Math.random() < 0.3; S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); }
+      continue;
+    }
+    if (here < 0) {                                       // 길이 없다: 닫힌 문 너머. 그 자리에서 두드린다
+      if (z.st === 'chase') { z.bt -= dt; if (z.bt <= 0) { z.bt = 1.4; fx.push({ x: z.x, y: z.y, r: 1.6, t: 0, a: 0.6 }); } } else z.st = 'idle';
+      continue;
+    }
+    if (here === 0) { if (z.st === 'inv') { z.st = 'idle'; z.slow = 0; z.wt = 2 + Math.random() * 3; continue; } }
+    let bx2 = cx, by2 = cy, bd = here;
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = F[cx + ax + (cy + ay) * w]; if (v >= 0 && v < bd) { bd = v; bx2 = cx + ax; by2 = cy + ay; } }
+    let gx = bx2 + 0.5, gy = by2 + 0.5; if (here === 0 && z.st === 'chase') { gx = pl.x; gy = pl.y; }
+    let dx = gx - z.x, dy = gy - z.y; const l = Math.hypot(dx, dy); if (l < 0.02) continue; dx /= l; dy /= l;
+    const v = (z.slow ? 0.7 : sp) * dt; z.x += dx * Math.min(v, l); z.y += dy * Math.min(v, l); z.step += v / 1.6 * Math.PI * 2;
+    z.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+    if (!see && d < (has('band') ? 14 : 9)) { z.ht -= dt; if (z.ht <= 0) { z.ht = 0.9; fx.push({ x: z.x, y: z.y, r: 0.7, t: 0, a: 0.35 }); } }   // 보이지 않아도 발소리는 들린다
+  }
+  for (let i = 0; i < zoms.length; i++) for (let j = i + 1; j < zoms.length; j++) { const a = zoms[i], b = zoms[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy); if (l < 0.5 && l > 0.01) { const p = (0.5 - l) / 2; if (!solidIn(Math.floor(b.x + dx / l * p), Math.floor(b.y + dy / l * p))) { b.x += dx / l * p; b.y += dy / l * p; } } }
+}
+function drawZomsAt(d) {
+  if (hold) { const f = frontTile(); hold.x = f[0]; hold.y = f[1]; if (f[0] + f[1] === d) { g.globalAlpha = 0.8; drawFur(hold); g.globalAlpha = 1; } }
+  for (const o of IN.drops) if (o.x + o.y === d && stOf(o.x, o.y)) { dimF = stOf(o.x, o.y) === 1; if (o.body) { box(o.x + 0.12, o.y + 0.3, o.x + 0.88, o.y + 0.7, 0, 0.2, '#5d6658', '#6d7767'); box(o.x + 0.64, o.y + 0.36, o.x + 0.9, o.y + 0.64, 0, 0.24, '#a3b39c'); } else box(o.x + 0.3, o.y + 0.3, o.x + 0.7, o.y + 0.7, 0, 0.3, '#3b4034', '#4a503f'); dimF = false; }
+  for (const z of zoms) if (Math.floor(z.x) + Math.floor(z.y) === d && stOf(Math.floor(z.x), Math.floor(z.y)) === 2) {
+    g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(z.x, z.y), SY(z.x, z.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
+    if (z.who) tags.push([z.who, z.x, z.y]);
+    const moving = z.st !== 'idle' && z.stun <= 0; blit(ZSPR[z.dir][moving ? 1 + ((Math.floor(z.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0], z.x, z.y);
+  }
+}
+let tags = [];
+function drawFx() {
+  for (const [t, x, y] of tags) { const nx = SX(x, y), ny = SY(x, y) - 1.92 * HK * Z; u.font = '700 11px Pretendard, sans-serif'; u.textAlign = 'center'; const tw = u.measureText(t).width + 10; u.fillStyle = 'rgba(181,72,47,.85)'; u.fillRect(nx - tw / 2, ny - 13, tw, 16); u.fillStyle = '#fff'; u.fillText(t, nx, ny - 1); } tags.length = 0;                                     // 이름표, 소리 고리, 맞았을 때의 붉은 테두리
+  if (S.ch.name) { const nx = SX(pl.x, pl.y), ny = SY(pl.x, pl.y) - 1.92 * HK * Z; u.font = '700 11px Pretendard, sans-serif'; u.textAlign = 'center'; const tw = u.measureText(S.ch.name).width + 10; u.fillStyle = 'rgba(24,28,34,.55)'; u.fillRect(nx - tw / 2, ny - 13, tw, 16); u.fillStyle = '#fff'; u.fillText(S.ch.name, nx, ny - 1); }
+  for (const f of fx) { const k = f.t / 0.7, r = f.r * (0.25 + 0.75 * k) * Z * 1.414; u.strokeStyle = 'rgba(244,241,234,' + (f.a * (1 - k)).toFixed(3) + ')'; u.lineWidth = 2; u.beginPath(); u.ellipse(SX(f.x, f.y), SY(f.x, f.y), r, r / 2, 0, 0, 7); u.stroke(); }
+  if (hitT > 0) { const a = hitT / 0.35 * 0.5; const gr = u.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62); gr.addColorStop(0, 'rgba(181,72,47,0)'); gr.addColorStop(1, 'rgba(181,72,47,' + a.toFixed(3) + ')'); u.fillStyle = gr; u.fillRect(0, 0, W, H); }
+}
+
+/* ---------- 캐릭터 만들기 ----------
+   닉네임과 옷은 고르고, 특성은 뽑는다. 장점 둘에 단점 하나, 서로 어긋나는 조합은 나오지 않는다. 다시 뽑기는 세 번. */
+const HAIRS = ['짧은 머리', '긴 머리', '묶은 머리', '모자'], HCOL = ['#1d1b1c', '#4a3526', '#b89a62'];
+const JCOL = ['#27406a', '#6a2734', '#2f5a43', '#26282d', '#7d8288', '#b58a2c'], PCOL = ['#2b2f3a', '#3d5578', '#b5a98a', '#6b6f76'];
+const MAJORS = ['기계공학', '전자공학', '컴퓨터공학', '디자인'];
+const TRAITS = {   // [이름, 설명, 묶음(같은 묶음끼리는 함께 나오지 않는다), 장점인가]
+  cvs: ['편의점 알바', '먹을 것에서 얻는 포만감이 20% 많다', 'food', 1], rider: ['배달 알바', '달려도 덜 지친다', 'run', 1], solo: ['자취 3년 차', '갈증이 천천히 온다', 'water', 1],
+  gym: ['헬스', '가방에 5kg을 더 든다', 'carry', 1], hike: ['산악부', '짐이 무거워도 덜 느려진다', 'carry', 1], band: ['밴드부', '보이지 않는 발소리를 더 멀리서 듣는다', 'ear', 1],
+  dawn: ['새벽형', '피로가 천천히 쌓인다', 'sleep', 1], aid: ['응급처치 동아리', '체력이 두 배로 빨리 돌아온다', 'hp', 1], track: ['육상부', '더 빨리 달린다', 'run', 1],
+  soft: ['조용한 발', '걸을 때 소리가 작다', 'step', 1], quick: ['빠른 손', '뒤지는 시간이 절반이다', 'search', 1], brawl: ['싸워 본 적 있음', '밀치면 더 오래 비틀거리고, 무기가 더 아프다', 'fight', 1],
+  lost: ['길치', '지도에 내 위치가 표시되지 않는다', 'map', 0], smoke: ['골초', '달리면 훨씬 빨리 지친다', 'run', 0], coward: ['겁쟁이', '감염자가 가까우면 뒤지는 데 두 배 걸린다', 'search', 0],
+  rhin: ['비염', '가끔 재채기가 터진다. 소리가 난다', 'ear', 0], glutton: ['대식가', '배가 빨리 고프다', 'food', 0], dry: ['물 먹는 하마', '목이 빨리 마르다', 'water', 0],
+  weak: ['저질 체력', '가방에 3kg을 덜 든다', 'carry', 0], sleepy: ['잠꾸러기', '피로가 빨리 쌓인다', 'sleep', 0], loud: ['쿵쿵 걷는 편', '걸을 때 소리가 크다', 'step', 0], frail: ['약골', '맞으면 더 크게 다친다', 'hp', 0],
+};
+function rollTraits() {
+  const pos = Object.keys(TRAITS).filter(k => TRAITS[k][3]), neg = Object.keys(TRAITS).filter(k => !TRAITS[k][3]), rnd = A => A[(Math.random() * A.length) | 0];
+  const a = rnd(pos), b = rnd(pos.filter(k => TRAITS[k][2] !== TRAITS[a][2])), n = rnd(neg.filter(k => TRAITS[k][2] !== TRAITS[a][2] && TRAITS[k][2] !== TRAITS[b][2]));
+  return [a, b, n];
+}
+function applyLook() { const c = S.ch; C.jacket = hex(JCOL[c.jk]); C.rib = hex(shade(JCOL[c.jk], 0.8)); C.pants = hex(PCOL[c.pt]); C.hair = hex(HCOL[c.hc]); HAIR = c.hair; sprZ = 0; }
+let ccT = 0, ccF = 0;
+function ccDraw() {                                     // 미리보기: 걸으면서 천천히 돈다
+  const cv2 = $('ccv'), s = renderChar(11, ((ccF >> 4) % 8) * Math.PI / 4, (ccF % 8) / 8 * Math.PI * 2, 1); ccF++;
+  cv2.width = 24; cv2.height = 40; const x = cv2.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(s.c, 12 - s.ox, 31 - s.oy);
+}
+function ccFill() {
+  const c = S.ch, mk = (id, n, cur, paint, set) => { const el = $(id); el.textContent = ''; for (let i = 0; i < n; i++) { const b = document.createElement('button'); b.type = 'button'; paint(b, i); if (i === cur) b.className = 'on'; b.addEventListener('click', () => { set(i); applyLook(); ccFill(); }); el.appendChild(b); } };
+  mk('o-hair', HAIRS.length, c.hair, (b, i) => b.textContent = HAIRS[i], i => c.hair = i);
+  mk('o-hc', HCOL.length, c.hc, (b, i) => { b.style.background = HCOL[i]; b.setAttribute('aria-label', '머리색 ' + (i + 1)); }, i => c.hc = i);
+  mk('o-jk', JCOL.length, c.jk, (b, i) => { b.style.background = JCOL[i]; b.setAttribute('aria-label', '과잠 색 ' + (i + 1)); }, i => c.jk = i);
+  mk('o-pt', PCOL.length, c.pt, (b, i) => { b.style.background = PCOL[i]; b.setAttribute('aria-label', '바지 색 ' + (i + 1)); }, i => c.pt = i);
+  mk('o-mj', MAJORS.length, c.mj, (b, i) => b.textContent = MAJORS[i], i => c.mj = i);
+  const ul = $('traits'); ul.textContent = ''; for (const k of c.tr) { const t = TRAITS[k], li = document.createElement('li'), m = document.createElement('i'), b = document.createElement('b'), s = document.createElement('span'); if (!t[3]) li.className = 'neg'; m.textContent = t[3] ? '+' : '−'; b.textContent = t[0]; s.textContent = t[1]; li.append(m, b, s); ul.appendChild(li); }
+  $('reroll').textContent = c.rr > 0 ? '다시 뽑기 · ' + c.rr + '번 남음' : '다시 뽑기 끝'; $('reroll').disabled = c.rr <= 0;
+  $('ccname').textContent = $('nick').value.trim() || '학생'; $('ccmajor').textContent = MAJORS[c.mj] + ' · 3학년';
+}
+function openCreator() {
+  S.ch = { name: '', hair: 0, hc: 0, jk: 0, pt: 0, mj: 0, tr: rollTraits(), rr: 3 }; applyLook(); $('nick').value = '';
+  $('start').style.display = 'none'; $('cc').style.display = 'block'; ccFill(); clearInterval(ccT); ccT = setInterval(ccDraw, 110); ccDraw();
+}
+$('nick').addEventListener('input', () => { $('ccname').textContent = $('nick').value.trim() || '학생'; });
+$('reroll').addEventListener('click', () => { if (S.ch.rr > 0) { S.ch.rr--; S.ch.tr = rollTraits(); ccFill(); } });
+$('ccgo').addEventListener('click', () => { S.ch.name = $('nick').value.trim() || '학생'; clearInterval(ccT); $('cc').style.display = 'none'; newGame(); });
+function nextStudent() {                                // 죽으면 같은 층의 다른 학생이 된다: 이름만 남고 나머지는 새로 정해진다
+  const r = n => (Math.random() * n) | 0; S.ch = { name: S.ch.name, hair: r(HAIRS.length), hc: r(HCOL.length), jk: r(JCOL.length), pt: r(PCOL.length), mj: r(MAJORS.length), tr: rollTraits(), rr: 0 }; applyLook();
+  return S.ch.tr.map(k => TRAITS[k][0]).join(', ');
+}
+
+/* ---------- 점검용 자동 플레이 ----------
+   주소에 play=1을 붙였을 때만 돈다. 스틱 값과 버튼을 실제 입력과 같은 경로로 넣어 912호에서 현관 밖까지 걸어 본다. */
+async function runBot3() {                              // 건물 점검: 종류별로 실제로 들어가서 방·가구·계단·출구를 확인하고, 쏘는 무기와 무기고를 써 본다
+  const log = [], sleep = ms => new Promise(r => setTimeout(r, ms)), ok = (n, c) => { log.push((c ? 'OK ' : 'FAIL ') + n); document.title = log.join(' | '); return c; };
+  async function waitFor(pred, sec) { for (let k = 0; k < sec * 20; k++) { if (pred()) return true; await sleep(50); } return false; }
+  async function press(pred) { for (let k = 0; k < 40; k++) { if (target && pred(target) && !busy && !fading) { act(); return true; } await sleep(50); } return false; }
+  async function walk(tx, ty, tout) {
+    pl.run = true;
+    for (let k = 0; k < (tout || 30) * 33; k++) {
+      if (fading || busy) { jx = jy = 0; await sleep(60); continue; }
+      if (Math.hypot(pl.x - tx, pl.y - ty) < 0.22) break;
+      const Fd = bfs(Math.floor(tx), Math.floor(ty)), cx = Math.floor(pl.x), cy = Math.floor(pl.y), here = Fd[cx + cy * IN.w]; let gx = tx, gy = ty;
+      if (here < 0) { jx = jy = 0; return false; }
+      if (here > 0) { let bd = here; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = Fd[cx + ax + (cy + ay) * IN.w]; if (v >= 0 && v < bd) { bd = v; gx = cx + ax + 0.5; gy = cy + ay + 0.5; } } }
+      const wx = gx - pl.x, wy = gy - pl.y; jx = wx - wy; jy = (wx + wy) / 2; const m = Math.hypot(jx, jy) || 1; jx /= m; jy /= m; await sleep(30);
+    }
+    jx = jy = 0; await sleep(80); return Math.hypot(pl.x - tx, pl.y - ty) < 0.7;
+  }
+  async function goUse(pred) {
+    const o = IN.list.find(pred); if (!o) return false; const open = (x, y) => IN.t[y * IN.w + x] === 1 && !IN.o[y * IN.w + x];
+    for (const [ax, ay, d] of [[0, 1, 6], [1, 0, 4], [-1, 0, 0], [0, -1, 2]]) { if (!open(o.x + ax, o.y + ay)) continue; if (!(await walk(o.x + ax + 0.5 - ax * 0.15, o.y + ay + 0.5 - ay * 0.15, 40))) continue; pl.dir = d; await sleep(80); if (await press(t => t.o === o)) return true; }
+    return false;
+  }
+  const takeAll = async () => { await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(60); if ($('reader').style.display !== 'none') $('rdx').click(); $('sheetx').click(); await sleep(100); };
+  const stats = () => { const Fd = bfs(Math.floor(pl.x), Math.floor(pl.y)), C = IN.list.filter(o => o.cont || o.act); let un = 0; for (const o of C) { if (o.room === 'armory') continue; let r = false; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Fd[o.x + ax + (o.y + ay) * IN.w] >= 0) r = true; if (!r) { un++; UN[o.room + ':' + o.k + '@' + ((o.x - 1) % 5) + ',' + (o.y < 7 ? o.y - 1 : 14 - o.y) + (o.y < 7 ? 'N' : 'S')] = 1; } } return '방 ' + IN.doors.length + ' 가구 ' + IN.list.length + ' 열 것 ' + C.length + ' 못 닿는 것 ' + un + ' 감염자 ' + zoms.length + '|' + un; };
+  async function enterB(b) {
+    const P = b.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length, mx = (P[i] + P[j]) / 2, my = (P[i + 1] + P[j + 1]) / 2, ex = P[j] - P[i], ey = P[j + 1] - P[i + 1], l = Math.hypot(ex, ey) || 1;
+      for (const sg of [1, -1]) { const x = mx - ey / l * 1.3 * sg, y = my + ex / l * 1.3 * sg; if (insideBuilding(x, y) || blocked(x, y)) continue; pl.x = camX = x; pl.y = camY = y; wz.length = 0; await sleep(120); if (target && target.enter && target.enter.f === 'b' + b.i) { const lab = target.label; act(); await waitFor(() => S.scene === 'in' && !fading, 5); zoms.length = 0; await sleep(120); return lab; } } }
+    return null;
+  }
+  const leave = async () => { const r = await goUse(o => o.k === 'exit'); await waitFor(() => S.scene === 'world' && !fading, 5); wz.length = 0; return r && S.scene === 'world'; };
+  let vt = 0; window.requestAnimationFrame = f => setTimeout(() => f(vt += 16.7), 16); frame(vt += 16.7);
+  setInterval(() => { S.hunger = S.thirst = S.fatigue = 100; S.inf = 0; if (S.hp > 0) S.hp = 100; }, 500);
+  S.fl.act1 = 1; S.scene = 'world'; findSpawn(); const hx = pl.x, hy = pl.y; S.wx = hx; S.wy = hy; await sleep(300);
+  const pickB = (f, skip) => { let best = null, bd = 1e9; for (const b of M.blds) { if (b === TIP || !f(b) || (skip && skip.has(b))) continue; const d = Math.hypot(b.cx - hx, b.cy - hy); if (d < bd) { bd = d; best = b; } } return best; };
+  let comm = null; const UN = {}; window.UN = UN;
+  { const cb = pickB(b => b.closed), P = cb ? cb.p : []; let seen = false; for (let i = 0; i < P.length && !seen; i += 2) { const j = (i + 2) % P.length, mx = (P[i] + P[j]) / 2, my = (P[i + 1] + P[j + 1]) / 2, ex = P[j] - P[i], ey = P[j + 1] - P[i + 1], l = Math.hypot(ex, ey) || 1; for (const sg of [1, -1]) { const x = mx - ey / l * 1.3 * sg, y = my + ex / l * 1.3 * sg; if (insideBuilding(x, y) || blocked(x, y)) continue; pl.x = camX = x; pl.y = camY = y; wz.length = 0; await sleep(120); if (target && target.locked) { act(); await sleep(100); seen = S.scene === 'world'; break; } } } ok('닫힌 상가: 잠김 표시가 뜨고 못 들어간다 (닫힌 상가 ' + M.blds.filter(b => b.closed).length + '채, 열린 건물 ' + M.blds.filter(b => !b.closed).length + '채)', seen); if (cb && seen) { S.inv.push('crowbar'); await sleep(150); const lab = target && target.label; act(); await waitFor(() => !cb.closed, 16); await sleep(300); const opened = !cb.closed; wz.length = 0; let st = ''; if (opened && target && target.enter) { act(); await waitFor(() => S.scene === 'in' && !fading, 5); zoms.length = 0; await sleep(120); st = stats(); const c0 = IN.list.find(o => o.cont && !o.fix); st = '첫 가구 물건 ' + (c0 ? lootOf(c0).length : 0) + '개, 방: ' + IN.doors.map(d => d.n).join(',') + ' ' + st; await leave(); } ok('빠루로 셔터 따고 들어가기 [' + lab + '] ' + st.split('|')[0], opened && !!st && +st.split('|')[1] === 0); S.inv = S.inv.filter(v => v !== 'crowbar'); } }
+  for (const [nm, f] of [['빌라', b => b.k === 'villa'], ['상가', b => b.k === 'comm' && b.l > 1 && !b.closed], ['아파트', b => b.k === 'apt'], ['공장', b => b.k === 'ind'], ['창고', b => b.k === 'shed'], ['학교', b => b.k === 'school'], ['대학 건물', b => b.k === 'univ'], ['교회', b => b.k === 'church'], ['업종 찍힌 건물', b => b.shops && b.k !== 'comm'], ['경찰 건물', b => b.m === 'police'], ['호텔', b => b.k2 === 'hotel'], ['소방서', b => b.k2 === 'fire'], ['영화관 건물', b => b.shops && b.shops.some(s => s.s === 'cinema')], ['다이소 건물', b => b.shops && b.shops.some(s => s.s === 'daiso')], ['가게 많은 건물', b => b.real && b.shops.length >= 4], ['패스트푸드 건물', b => b.shops && b.shops.some(s => s.s === 'ffood')], ['정비소 건물', b => b.shops && b.shops.some(s => s.s === 'garage')]]) {
+    let b = pickB(f); if (!b) { ok(nm + ' 없음', true); continue; }
+    let lab = await enterB(b); const tried = new Set([b]); let bb = b; for (let k = 0; k < 4 && !lab; k++) { bb = pickB(f, tried); if (!bb) break; tried.add(bb); lab = await enterB(bb); } if (!lab) { ok(nm + ' 들어가기 [' + bname(b) + '] ' + tried.size + '곳 시도', false); S.scene = 'world'; continue; } if (bb !== b) { ok(nm + ': 가장 가까운 ' + bname(b) + '에서는 들어가기 버튼이 안 떠서 다음 건물로', true); b = bb; }
+    if (nm === '상가') comm = b; const s1 = stats(), where = $('where').firstElementChild.textContent; let up = 'x', s2 = '';
+    if (blv(b) > 1) { const g1 = await goUse(o => o.k === 'stairs' && o.dir === 1); await waitFor(() => S.floor === 'b' + b.i + '_2' && !fading, 5); zoms.length = 0; await sleep(100); up = g1 && S.floor === 'b' + b.i + '_2' ? 'o' : 'FAIL'; s2 = ' / 2층 ' + stats().split('|')[0]; const noExit = !IN.list.some(o => o.k === 'exit'); if (!noExit) up = 'FAIL(2층에 현관)'; await goUse(o => o.k === 'stairs' && o.dir === -1); await waitFor(() => S.floor === 'b' + b.i && !fading, 5); zoms.length = 0; await sleep(100); if (S.floor !== 'b' + b.i) up = 'FAIL(내려오기)'; }
+    const names = IN.doors.map(d => d.n).concat(IN.labels.filter(l => !l.id).map(l => l.n)).slice(0, 6).join(','), out1 = await leave();
+    ok(nm + ' [' + where + ', ' + blv(b) + '층, ' + Math.round(b.area) + '㎡] ' + s1.split('|')[0] + s2 + ' 계단 ' + up + ' 방: ' + names, +s1.split('|')[1] === 0 && up.indexOf('FAIL') < 0 && out1);
+  }
+  ok('못 닿은 것: ' + (Object.keys(UN).join(' ') || '없음'), true);
+  if (comm) {
+    await enterB(comm); await walk(6.5, 7.5, 20); S.inv.push('slingshot'); for (let i = 0; i < 6; i++) S.inv.push('marble');
+    const mk = d => { const z = { x: pl.x + d, y: 7.5, hp: 100, st: 'idle', dir: 4, step: 0, stun: 9, cd: 0, mem: 0, wt: 9, bt: 9, ht: 9 }; zoms.push(z); return z; };
+    let z = mk(6); await sleep(300); const t1 = target && target.rw, l1 = target && target.label; let shots = 0; for (let k = 0; k < 12 && zoms.indexOf(z) >= 0 && S.inv.indexOf('marble') >= 0; k++) { z.stun = 9; if (target && target.rw) { act(); shots++; } await sleep(1000); }
+    ok('새총 [' + l1 + '] ' + shots + '발, 남은 구슬 ' + S.inv.filter(v => v === 'marble').length + ', 감염자 체력 ' + (zoms.indexOf(z) >= 0 ? Math.round(z.hp) : '쓰러짐'), t1 === 'slingshot' && shots > 0 && S.inv.filter(v => v === 'marble').length === 6 - shots && (zoms.indexOf(z) < 0 || z.hp < 100));
+    zoms.length = 0; S.inv.push('pistol'); for (let i = 0; i < 6; i++) S.inv.push('ammo38'); z = mk(3); await sleep(300); const t2 = target && target.rw, l2 = target && target.label; for (let k = 0; k < 4 && zoms.indexOf(z) >= 0; k++) { z.stun = 9; if (target && target.rw) act(); await sleep(1000); }
+    ok('권총 [' + l2 + '] 남은 탄 ' + S.inv.filter(v => v === 'ammo38').length, t2 === 'pistol' && zoms.indexOf(z) < 0 && S.inv.filter(v => v === 'ammo38').length < 6);
+    zoms.length = 0; S.inv.push('baseball'); S.inv = S.inv.filter(v => v !== 'pistol' && v !== 'slingshot'); z = mk(5); await sleep(300); const l3 = target && target.label; if (target && target.rw) act(); await sleep(400);
+    ok('야구공 [' + l3 + '] 던진 뒤 가방에 ' + S.inv.filter(v => v === 'baseball').length + '개, 바닥에 ' + IN.drops.length + '개', /던지기/.test(l3 || '') && S.inv.indexOf('baseball') < 0); zoms.length = 0; await leave();
+  }
+  const pb = pickB(b => b.m === 'police'); S.scene = 'world'; await enterB(pb); S.zf[S.floor] = null; initZoms(); await sleep(150);
+  S.inv = S.inv.filter(v => v !== 'pistol' && v !== 'ammo38'); const cop = zoms.find(q => q.who === '경찰관'); for (const q of zoms.slice()) if (q !== cop) zoms.splice(zoms.indexOf(q), 1);
+  const ad = IN.doors.find(d => d.key === 'armkey'); ok('지구대(' + bname(pb) + '): 경찰관 ' + !!cop + ', 무기고 문 ' + (ad ? ad.st : '없음'), !!cop && !!ad && ad.st === 'locked');
+  if (cop && ad) { await walk(cop.x - 1, cop.y, 40); cop.stun = 9; cop.hp = 5; for (let k = 0; k < 30 && zoms.indexOf(cop) >= 0; k++) { if (target && target.z) act(); await sleep(120); } const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll();
+    ok('경찰관에게서 무기고 열쇠', S.inv.indexOf('armkey') >= 0);
+    await walk(ad.x + 0.5, ad.y < 7 ? 7.4 : 8.6, 40); pl.dir = ad.y < 7 ? 6 : 2; await sleep(80); await press(t => t.door === ad); await sleep(150); ok('무기고 문 열기', ad.st === 'open');
+    await goUse(o => o.fix === 'gun'); await takeAll(); ok('무기고에서 권총과 탄 ' + S.inv.filter(v => v === 'ammo38').length + '발', S.inv.indexOf('pistol') >= 0 && S.inv.filter(v => v === 'ammo38').length === 12); }
+  ok('끝', true);
+}
+async function runBot2(calm) {                          // 2막 점검: 실제 조작 함수와 버튼으로 정왕역 열차 출발까지
+  const log = [], sleep = ms => new Promise(r => setTimeout(r, ms)), ok = (n, c) => { log.push((c ? 'OK ' : 'FAIL ') + n); document.title = log.join(' | '); return c; };
+  const clear = () => { if (calm) { zoms.length = 0; wz.length = 0; } };
+  async function waitFor(pred, sec) { for (let k = 0; k < sec * 20; k++) { if (pred()) return true; await sleep(50); } return false; }
+  async function press(pred) { for (let k = 0; k < 40; k++) { if (target && pred(target) && !busy && !fading) { act(); return true; } await sleep(50); } return false; }
+  async function walk(tx, ty, tout) {
+    pl.run = true;
+    for (let k = 0; k < (tout || 30) * 33; k++) {
+      if (fading || busy) { jx = jy = 0; await sleep(60); continue; }
+      if (Math.hypot(pl.x - tx, pl.y - ty) < 0.22) break;
+      const Fd = bfs(Math.floor(tx), Math.floor(ty)), cx = Math.floor(pl.x), cy = Math.floor(pl.y), here = Fd[cx + cy * IN.w]; let gx = tx, gy = ty;
+      if (here < 0) { jx = jy = 0; return false; }
+      if (here > 0) { let bd = here; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = Fd[cx + ax + (cy + ay) * IN.w]; if (v >= 0 && v < bd) { bd = v; gx = cx + ax + 0.5; gy = cy + ay + 0.5; } } }
+      const wx = gx - pl.x, wy = gy - pl.y; jx = wx - wy; jy = (wx + wy) / 2; const m = Math.hypot(jx, jy) || 1; jx /= m; jy /= m; await sleep(30);
+    }
+    jx = jy = 0; await sleep(80); return Math.hypot(pl.x - tx, pl.y - ty) < 0.7;
+  }
+  async function goUse(pred, name) {                    // 조건에 맞는 가구 옆 빈칸으로 걸어가 바라보고 누른다
+    const o = IN.list.find(pred); if (!o) return ok(name + ' (가구 없음)', false);
+    const open = (x, y) => IN.t[y * IN.w + x] === 1 && !IN.o[y * IN.w + x]; let done = false;
+    for (const [ax, ay, d] of [[0, 1, 6], [1, 0, 4], [-1, 0, 0], [0, -1, 2]]) { if (!open(o.x + ax, o.y + ay)) continue; if (!(await walk(o.x + ax + 0.5 - ax * 0.15, o.y + ay + 0.5 - ay * 0.15, 40))) continue; pl.dir = d; await sleep(80); done = await press(t => t.o === o); if (done) break; }
+    return done;
+  }
+  const takeAll = async () => { await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(60); if ($('reader').style.display !== 'none') $('rdx').click(); $('sheetx').click(); await sleep(100); };
+  const goPlace = async f => { const p = PLACES.find(q => q.f === f); if (S.scene !== 'world') return false; pl.x = camX = p.x + 1.5; pl.y = camY = p.y + 1.5; if (insideBuilding(pl.x, pl.y)) { pl.x = camX = p.x; pl.y = camY = p.y; } await sleep(250); const b = !!(target && target.enter === p); if (b) act(); await waitFor(() => S.scene === 'in' && S.floor === f && !fading, 5); clear(); await sleep(150); return b && S.floor === f; };
+  const leave = async () => { const r = await goUse(o => o.k === 'exit', '나가기'); await waitFor(() => S.scene === 'world' && !fading, 5); clear(); return r && S.scene === 'world'; };
+  let vt = 0; window.requestAnimationFrame = f => setTimeout(() => f(vt += 16.7), 16); frame(vt += 16.7);
+  let keep = true; setInterval(() => { if (keep) { S.hunger = S.thirst = S.fatigue = 100; S.inf = 0; if (S.hp > 0) S.hp = 100; } }, 500);   // 기능 점검이라 배고픔으로 쓰러지지 않게 둔다
+  S.fl.act1 = 1; S.scene = 'world'; findSpawn(); S.wx = pl.x; S.wy = pl.y; camX = pl.x; camY = pl.y; await sleep(300);
+  ok('장소 ' + PLACES.map(p => p.n + Math.round(Math.hypot(p.x - pl.x, p.y - pl.y)) + 'm').join(' '), PLACES.length === 5 && PLACES.every(p => !insideBuilding(p.x, p.y)));
+  ok('목표: 역으로', /정왕역으로/.test(goalText()));
+  const x0 = pl.x, y0 = pl.y; jx = 0; jy = -1; pl.run = true; await sleep(2500); jx = jy = 0; ok('바깥 걷기 ' + Math.hypot(pl.x - x0, pl.y - y0).toFixed(1) + 'm', Math.hypot(pl.x - x0, pl.y - y0) > 4);
+  for (let i = 0; i < 60; i++) worldTick(1.2); S.hp = 100; ok('바깥 감염자 ' + wz.length + '명', wz.length >= 3);
+  if (wz.length) { const z = wz[0]; z.x = pl.x + 1; z.y = pl.y; await sleep(200); const tz = !!(target && target.z); const n0 = wz.length; if (tz) { target.z.hp = 5; act(); } await sleep(200); ok('바깥에서 감염자 쓰러뜨리기(버튼 ' + tz + ')', wz.length === n0 - 1); }
+  if (wz.length) { const z = wz[0], h0 = S.hp; z.x = pl.x + 0.5; z.y = pl.y; z.stun = 0; z.cd = 0; keep = false; await sleep(900); ok('바깥에서 맞기 hp' + Math.round(h0) + '→' + Math.round(S.hp), S.hp < h0); S.hp = 100; keep = true; }
+  clear(); wz.length = 0;
+  ok('주유소 들어가기', await goPlace('gs')); ok('주유소 진입 문구/이름: ' + $('where').firstElementChild.textContent, /주유소$/.test($('where').firstElementChild.textContent));
+  const gu = await goUse(o => o.fix === 'jerry', '말통 보관함'); const so1 = await waitFor(() => sheetOpen, 2); const jo = IN.list.find(o => o.fix === 'jerry'); const dbg = ' gu' + gu + ' sheet' + so1 + ' pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' o' + (jo ? jo.x + ',' + jo.y + ' cont' + jo.cont : 'none') + ' tgt' + (target ? target.label : '-') + ' w' + invWeight().toFixed(1) + '/' + carry() + ' loot' + (jo ? lootOf(jo).join('+') : ''); await takeAll(); ok('경유 말통 챙기기' + dbg, S.inv.indexOf('diesel') >= 0);
+  ok('주유소 나가기', await leave());
+  ok('정왕역 들어가기', await goPlace('st1')); ok('목표: 출입증', /역무원/.test(goalText()));
+  if (calm) { buildFloor(); S.zf.st1 = null; initZoms(); for (const z of zoms.slice()) if (!z.who) zoms.splice(zoms.indexOf(z), 1); }
+  const so = IN.doors.find(d => d.key === 'stationcard'); ok('역무실 문 잠김', !!so && so.st === 'locked');
+  const sm = zoms.find(z => z.who === '역무원'); ok('역무원이 대합실에 있다', !!sm);
+  if (sm) { await walk(sm.x - 1, sm.y, 40); sm.stun = 9; sm.hp = 5; await sleep(150); for (let k = 0; k < 30 && zoms.indexOf(sm) >= 0; k++) { if (target && target.z) act(); await sleep(120); } await sleep(200); const dd = IN.drops[IN.drops.length - 1]; if (dd) await walk(dd.x + 0.5, dd.y + 0.5, 20); await press(t => t.o && t.o.k === 'drop'); await takeAll(); }
+  clear();
+  ok('역무원 출입증 [alive' + (zoms.indexOf(sm) >= 0) + ' pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' sm' + (sm ? sm.x.toFixed(1) + ',' + sm.y.toFixed(1) + ' hp' + sm.hp : '') + ' drops' + IN.drops.length + ' tgt' + (target ? target.label : '-') + ']', S.inv.indexOf('stationcard') >= 0);
+  if (so) { await walk(so.x + 0.5, 7.4, 40); pl.dir = 6; await sleep(80); await press(t => t.door === so); await sleep(150); ok('출입증으로 역무실 문', so.st === 'open'); }
+  await goUse(o => o.fix === 'trainkey', '열쇠함'); await takeAll(); ok('기관사 열쇠', S.inv.indexOf('trainkey') >= 0);
+  const md = IN.doors.find(d => /기계실/.test(d.n)); if (md && md.st !== 'open') { await walk(md.x + 0.5, 7.4, 40); pl.dir = 6; await sleep(80); await press(t => t.door === md); await sleep(150); }
+  ok('목표: 발전기', /발전기/.test(goalText()));
+  await goUse(o => o.k2 === 'gen', '발전기'); await sleep(200); ok('발전기에 경유', S.fl.power === 1 && S.inv.indexOf('diesel') < 0);
+  await goUse(o => o.k === 'stairs' && o.dir === 1, '계단'); await waitFor(() => S.floor === 'st2' && !fading, 5); clear(); ok('승강장으로', S.floor === 'st2');
+  await goUse(o => o.k2 === 'train', '열차'); await sleep(300); ok('선로 안 치우면 출발 못 함', !S.fl.act2);
+  await goUse(o => o.k2 === 'track', '손수레'); await waitFor(() => S.fl.track === 1, 12); ok('선로 치우기', S.fl.track === 1);
+  ok('목표: 출발', goalText() === '열차를 출발시킨다');
+  await goUse(o => o.k2 === 'train', '열차'); await sleep(300); const warned = !S.fl.left; await press(t => t.o && t.o.k2 === 'train'); await sleep(300); const cardOn = $('intro').style.display; for (let k = 0; k < 8 && $('intro').style.display !== 'none'; k++) { $('intro').click(); await sleep(80); }
+  ok('열차 출발, 2막 끝(끝 화면 ' + cardOn + ')', warned && S.fl.left === 1 && !S.fl.act2 && started && $('intro').style.display === 'none');
+  await goUse(o => o.k === 'stairs' && o.dir === -1, '계단'); await waitFor(() => S.floor === 'st1' && !fading, 5); clear(); ok('대합실로 내려와 계단 앞 도착 ' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1), S.floor === 'st1' && pl.y < 6);
+  ok('역에서 나가기', await leave());
+  keep = false; const inv0 = S.inv.filter(v => v !== 'phone').length; S.hp = 0; S.scene = 'world'; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300);
+  ok('길에서 쓰러지면 가방이 길에 남는다(' + inv0 + '개)', S.wd && S.wd.length === 1 && S.wd[0].L.length === inv0 && S.floor === 9 && S.scene === 'in');
+  S.floor = 1; buildFloor(); initZoms(); clear(); pl.x = camX = 17.5; pl.y = camY = 11.5; await sleep(200); await goUse(o => o.k === 'exit', '현관'); await waitFor(() => S.scene === 'world' && !fading, 5); ok('새 학생은 열쇠 없이도 현관으로 나간다 [pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' f' + S.floor + ' ex' + IN.list.filter(o => o.k === 'exit').map(o => o.x + ',' + o.y).join(';') + ' tgt' + (target ? target.label : '-') + ' sheet' + sheetOpen + ' map' + mapOpen + ' fading' + fading + ' st' + started + ' cc' + $('cc').style.display + ' busy' + busy + ' hold' + !!hold + ' sc' + S.scene + ']', S.scene === 'world');
+  clear(); const b = S.wd[0]; pl.x = camX = b.x + 0.8; pl.y = camY = b.y; await sleep(250); const tb = !!(target && target.wd); if (tb) act(); await sleep(150); ok('떨어진 가방 줍기(버튼 ' + tb + ')', S.inv.indexOf('trainkey') >= 0);
+  ok('끝', true);
+}
+async function runBot(calm) {
+  const log = [], sleep = ms => new Promise(r => setTimeout(r, ms)), ok = (n, c) => { log.push((c ? 'OK ' : 'FAIL ') + n); document.title = log.join(' | '); return c; };
+  const clear = () => { if (calm) zoms.length = 0; };
+  async function walk(tx, ty, tout) {
+    pl.run = true;
+    for (let k = 0; k < (tout || 30) * 33; k++) {
+      if (fading || busy) { jx = jy = 0; await sleep(60); continue; }
+      if (Math.hypot(pl.x - tx, pl.y - ty) < 0.22) break;
+      const Fd = bfs(Math.floor(tx), Math.floor(ty)), cx = Math.floor(pl.x), cy = Math.floor(pl.y), here = Fd[cx + cy * IN.w]; let gx = tx, gy = ty;
+      if (here < 0) { jx = jy = 0; return false; }
+      if (here > 0) { let bd = here; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = Fd[cx + ax + (cy + ay) * IN.w]; if (v >= 0 && v < bd) { bd = v; gx = cx + ax + 0.5; gy = cy + ay + 0.5; } } }
+      const wx = gx - pl.x, wy = gy - pl.y; jx = wx - wy; jy = (wx + wy) / 2; const m = Math.hypot(jx, jy) || 1; jx /= m; jy /= m;
+      if (!calm && target && target.z) { jx = jy = 0; act(); }                                 // 감염자가 붙으면 멈춰서 싸운다
+      await sleep(30);
+    }
+    jx = jy = 0; await sleep(80); return Math.hypot(pl.x - tx, pl.y - ty) < 0.7;
+  }
+  async function press(pred) { for (let k = 0; k < 40; k++) { if (target && pred(target) && !busy && !fading) { act(); return true; } await sleep(50); } return false; }
+  async function waitFor(pred, sec) { for (let k = 0; k < sec * 20; k++) { if (pred()) return true; await sleep(50); } return false; }
+  const row = (id, txt) => [...$(id).querySelectorAll('.row')].find(b => b.textContent.indexOf(txt) >= 0);
+  async function down(exp) { await walk(16.5, 3.5); const p = await press(t => t.o && t.o.dir === -1); await waitFor(() => S.floor === exp && !fading, 4); clear(); return ok('계단 ' + (exp + 1) + '→' + exp + '층', p && S.floor === exp); }
+  let vt = 0; window.requestAnimationFrame = f => setTimeout(() => f(vt += 16.7), 16); frame(vt += 16.7);   // 화면 없는 점검 환경에서도 게임 루프가 돌게 한다
+  await sleep(400); clear();
+  ok('912호에서 시작', IN.room[Math.floor(pl.y) * IN.w + Math.floor(pl.x)] === 'home');
+  await walk(10.5, 13.2); pl.dir = 2; await sleep(60); await press(t => t.o && /냉장고/.test(t.label)); await waitFor(() => sheetOpen, 2); ok('냉장고 열기 [' + (target ? target.label : 'none') + ' @' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' vis' + (vis ? vis[14 * IN.w + 10] : 'null') + ']', sheetOpen && sheetObj && /냉장고/.test(sheetObj.label));
+  $('takeall').click(); ok('전부 담기', S.inv.indexOf('water5') >= 0); $('sheetx').click(); await sleep(100);
+  $('bag').click(); await sleep(100); const th0 = S.thirst, r1 = row('ilist', '생수 500ml'); if (r1) r1.click(); await sleep(50); const lab = $('useb').textContent; $('useb').click(); await sleep(50);
+  ok('가방에서 물 마시기(' + lab + ')', S.thirst > th0 && S.inv.indexOf('pet') >= 0); $('sheetx').click(); await sleep(100);
+  S.fatigue = 50; await walk(7.3, 12.5); await press(t => t.o && /침대/.test(t.label)); await waitFor(() => sheetOpen, 2); const sb = $('sleepb').style.display; $('sleepb').click(); await waitFor(() => S.fatigue === 100 && !fading, 4); ok('침대에서 자기(버튼 ' + sb + ')', S.fatigue > 95 && !sheetOpen);
+  await walk(8.5, 10.5); pl.dir = 0; await sleep(80); const mvOn = $('mvb').style.display, sh = target && target.o; $('mvb').click(); await sleep(60); const held = hold === sh && !!sh; await walk(7.5, 11.5); pl.dir = 0; await sleep(60); await press(t => t.place); await sleep(60); buildFloor(); initZoms(); clear();
+  ok('신발장 옮기기(버튼 ' + mvOn + ', 듦 ' + held + ')', held && !hold && !!S.mv['f9:9,10'] && IN.o[11 * IN.w + 8] && IN.o[11 * IN.w + 8].k === 'shoe' && !IN.o[10 * IN.w + 9]);
+  await walk(8.5, 13.3); await press(t => t.o && /책상/.test(t.label)); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); const rd = $('reader').style.display; $('rdx').click(); $('sheetx').click(); await sleep(80); ok('책상에서 포스트잇 줍고 읽기(' + rd + ')', !!S.notes.post && S.log.length > 0);
+  $('phb').click(); await sleep(50); const pc = $('phl').children.length; $('pht').children[1].click(); await sleep(30); const nc = $('phl').children.length; $('phx').click(); ok('폰 열기: 일지 ' + pc + '줄, 기록 ' + nc + '개', pc > 0 && nc === 1 && $('phone').style.display === 'none');
+  await walk(7.5, 10.2); await press(t => t.door); await sleep(100); ok('912호 문 열기', IN.dmap[9 * IN.w + 7].st === 'open');
+  await down(8); await down(7);
+  await walk(16.5, 3.5); await press(t => t.o && t.o.dir === -1); await sleep(200); const wasBusy = busy > 0; await waitFor(() => S.fl.bar, 8); ok('7층 계단 가구 치우기(진행 ' + wasBusy + ')', !!S.fl.bar && S.floor === 7);
+  await down(6);
+  await walk(2.5, 8.5); await press(t => t.door); await sleep(100); await walk(4.5, 13.45); await press(t => t.o && t.o.v === 'kara'); await sleep(100); ok('6층 노래방 기계 켜기', karaT > 0);
+  await walk(22.5, 7.2); await press(t => t.door); await sleep(100); await walk(28.4, 2.5); await press(t => t.o && /골프백/.test(t.label)); await waitFor(() => sheetOpen, 2); ok('골프백 거치대 뒤지기', sheetOpen); $('takeall').click(); $('sheetx').click(); await sleep(100);
+  await down(5);
+  ok('5층 목표 문구', goalText() === '불 켜진 연구소에서 도윤 선배를 찾는다');
+  S.zf[5].push({ x: 22.5, y: 3.5, hp: 170, who: '도윤 선배', st: 'idle', dir: 0, step: 0, stun: 99, cd: 0, mem: 0, wt: 9, bt: 0, ht: 0 }); S.inv.push('golfclub');
+  await walk(22.5, 7.2); await press(t => t.door); await sleep(100); ok('루멘바이오 문 열기(' + IN.dmap[6 * IN.w + 22].n + ')', IN.dmap[6 * IN.w + 22].st === 'open');
+  await walk(22.5, 4.9); for (let k = 0; k < 40 && zoms.length; k++) { atkCd = 0; if (target && target.z) act(); await sleep(60); } ok('도윤 선배 쓰러뜨리기', !!S.fl.doyun && zoms.length === 0);
+  await sleep(200); const bd = IN.drops[IN.drops.length - 1]; if (bd) await walk(bd.x + 0.5, bd.y + 1.4); await press(t => t.o && t.o.cont === 'drop'); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80); ok('선배의 휴대폰', !!S.notes.doyun);
+  await walk(21.9, 2.2); await press(t => t.o && /연구원 책상/.test(t.label)); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80);
+  if (!S.notes.lab) { await walk(21.3, 2.3); pl.dir = 6; await sleep(60); await press(t => t.o && /연구원 책상/.test(t.label) && t.o.x === 21); await waitFor(() => sheetOpen, 2); $('takeall').click(); await sleep(50); $('rdx').click(); $('sheetx').click(); await sleep(80); }
+  ok('실험 노트(치료제 제작법)', !!S.notes.lab);
+  await down(4); await down(3); await down(2); await down(1);
+  await walk(17.5, 13.2); await press(t => t.o && t.o.k === 'exit'); await sleep(300); ok('열쇠 없이 현관: 막힘', S.scene === 'in' && !S.fl.act1 && !fading);
+  await walk(2.5, 8.5); await press(t => t.door); await sleep(100); ok('사감실 문 열기', IN.dmap[9 * IN.w + 2].st === 'open');
+  await walk(3.9, 13.5); await press(t => t.o && /열쇠/.test(t.label)); await waitFor(() => sheetOpen, 2); $('takeall').click(); ok('열쇠 보관함에서 마스터키', S.inv.indexOf('masterkey') >= 0); $('sheetx').click(); await sleep(100);
+  await walk(27.5, 8.5); const bk = IN.dmap[9 * IN.w + 27]; const was = bk.st; await press(t => t.door === bk); await sleep(100); ok('잠긴 은행 문을 마스터키로(' + was + ')', bk.st === 'open');
+  ok('목표 문구', goalText() === '로비 현관 셔터를 열고 나간다');
+  await walk(16.5, 3.5); await press(t => t.o && t.o.dir === -1); await waitFor(() => S.floor === 0 && !fading, 4); clear(); ok('마스터키로 지하 내려가기', S.floor === 0); await walk(17.5, 2.3); await press(t => t.o && t.o.dir === 1); await waitFor(() => S.floor === 1 && !fading, 4); clear(); ok('지하에서 1층으로', S.floor === 1);
+  await walk(17.5, 13.2); await press(t => t.o && t.o.k === 'exit'); await waitFor(() => S.scene === 'world' && !fading, 5); const endOn = $('intro').style.display; for (let k = 0; k < 8 && $('intro').style.display !== 'none'; k++) { $('intro').click(); await sleep(60); } ok('현관으로 나가기, 1막 끝(끝 화면 ' + endOn + ')', S.scene === 'world' && !!S.fl.act1 && started && $('intro').style.display === 'none');
+  await sleep(300); const canEnter = !!(target && target.enter); if (canEnter) { act(); await waitFor(() => S.scene === 'in' && !fading, 5); } ok('밖에서 다시 들어가기(버튼 ' + canEnter + ')', S.scene === 'in' && S.floor === 1);
+  showSms(EVENTS[0].sms); await sleep(50); $('smsm').click(); ok('재난문자 무음', S.mute === true && $('sms').style.display === 'none');
+  S.hp = 0; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300); ok('죽고 다른 학생으로 [d' + S.deaths + ' f' + S.floor + ' inv' + S.inv.join('+') + ' drops' + S.drops.map(d => d.f).join(',') + ' hp' + S.hp + ' sc' + S.scene + ']', S.deaths === 1 && S.floor === 9 && S.inv.length === 2 && S.drops.some(d => d.f === 1) && S.hp === 100);
+  ok('끝 ' + Math.floor(gameMin / 60) + ':' + String(Math.floor(gameMin % 60)).padStart(2, '0') + ' ' + gameDay + '일', true);
+}
+
+/* ---------- 도입부 ---------- */
+let CARDS = null;
+const END2 = [
+  ['발전기 소리가 역 전체에 울린다.', '승강장 끝에서 뭔가 우르르 몰려온다.'],
+  ['문이 닫히고 열차가 움직인다.', '생각보다 느리다. 그래도 걷는 것보단 빠르다.'],
+  ['다음 역은 신길온천.', '사당에서 2호선으로 갈아타면 신림이다.', '환승이 되면.'],
+  ['2막 끝.', '열차는 정왕역으로 돌아오지 않는다.'],
+];
+const END1 = [
+  ['셔터 올리는 소리가 생각보다 컸다.', '로비 쪽에서 발소리가 이쪽으로 몰려온다.'],
+  ['밖은 조용하다.', '배달 오토바이 한 대가 넘어져 있는데 시동이 아직 걸려 있다.'],
+  ['4층 화이트보드에 적혀 있던 대로면', '정왕역에 열차가 한 대 서 있다.', '움직이기만 하면 서울까지 간다.'],
+  ['정왕역까지 걸어서 20분.', '평소 기준으로.', '1막 끝.'],
+];
+const STORY = [
+  ['2021년 3월 2일 화요일.', '개강 첫날.'],
+  ['변이 뉴스는 며칠째 나오고 있었다.', '다들 그러려니 했다. 변이는 원래 계속 나오니까.'],
+  ['이번 건 좀 달랐다.', '열이 내린 사람이 안 깨어났고, 깨어난 사람은 사람을 물었다.'],
+  ['오전 수업은 전부 휴강.', '단톡방은 "개꿀"로 도배됐다가 10분 만에 조용해졌다.', '생활관 방송은 한 번 나오고 끊겼다.'],
+  ['TIP 생활관 912호.', '4인실인데 코로나 때문에 셋이 쓴다.', '일단 문 잠그고 먹을 걸 세어 봤다. 물 네 병, 컵라면 여섯 개, 즉석밥 세 개.'],
+  ['네 번째 침대는 도윤 선배 자리다.', '휴학하고 5층 연구소에서 알바 중인데, 어젯밤 내려가서 아직 안 올라왔다.', '카톡도 안 읽는다.'],
+  ['기다려 봤자 누가 올 것 같지는 않다.', '일단 나가 보기로 했다.'],
+];
+let storyI = 0;
+function showStory() {
+  const A = CARDS || STORY, el = $('intro'), tx = $('introt'); el.style.display = 'flex'; tx.textContent = '';
+  A[storyI].forEach((l, k) => { const p = document.createElement('p'); p.textContent = l; p.style.animationDelay = (k * 0.9) + 's'; tx.appendChild(p); });
+  $('introc').textContent = (storyI + 1) + ' / ' + A.length;
+}
+function nextStory() {
+  const A = CARDS || STORY; storyI++; if (storyI < A.length) return showStory();
+  $('intro').style.display = 'none'; started = true;
+  if (CARDS === END2) { CARDS = null; S.fl.act2 = 0; toast('신림 편이 아직 없어서 출발 직전으로 돌려놨다. 신림 편이 생기면 여기서 정왕동은 끝이다.', 6500); }
+  else if (CARDS) { CARDS = null; toast('지도를 열면 정왕역과 들를 만한 곳이 보인다. 밖에도 감염자가 있다.', 5200); }
+  else { logAdd('개강 첫날인데 휴강. 일단 912호 문 잠금.'); toast('가방을 열어 가진 것을 확인하고, 방 안을 뒤져 보자. 목표는 화면 위에 있다.', 3600); }
+  save();
+}
+$('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
+function newGame() {
+  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
+  gameMin = 520; gameDay = 0; applyLook(); buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; pl.dir = 1;
+  $('start').style.display = 'none'; storyI = 0; showStory();
+}
+function resume(d) {
+  Object.assign(S, d); if (!S.ch.tr.length) S.ch.tr = rollTraits(); applyLook(); gameMin = S.min; gameDay = S.day; buildFloor(); initZoms(); pl.x = camX = S.x; pl.y = camY = S.y;
+  $('start').style.display = 'none'; started = true;
+}
+
+/* ---------- 루프 ---------- */
+let last = 0, saveT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+  if (started && !mapOpen) {
+   if (!sheetOpen) {
+    let ix = jx, iy = jy;
+    if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
+    if (keys.KeyW || keys.ArrowUp) iy -= 1; if (keys.KeyS || keys.ArrowDown) iy += 1;
+    const m = Math.hypot(ix, iy); pl.moving = m > 0.15 && !busy;
+    if (busy > 0) { busy -= dt; if (busy <= 0) { busy = 0; const f = busyFn; busyFn = null; if (f) f(); } }
+    else if (pl.moving) {
+      const sprint = pl.run || keys.ShiftLeft, load = invWeight() / carry(), slow = (load > 0.8 ? 1 - (load - 0.8) * (has('hike') ? 0.8 : 1.6) : 1) * (S.hunger < 15 || S.thirst < 15 ? 0.8 : 1) * (S.fatigue < 15 ? 0.75 : 1);   // 짐이 한도의 80%를 넘으면 느려진다
+      const k = Math.min(1, m), sp = (hold ? 3.8 * (HEAVY[hold.k] ? 0.32 : 0.5) : sprint && S.fatigue >= 15 ? (has('track') ? 7.7 : 7) : 3.8) * k * slow, nx = ix / m, ny = iy / m;
+      /* 화면 방향을 격자 방향으로: 화면 오른쪽 = (+x,-y), 화면 아래 = (+x,+y) */
+      let wx = nx * 0.5 + ny, wy = -nx * 0.5 + ny; const wl = Math.hypot(wx, wy); wx /= wl; wy /= wl;
+      const bx = pl.x, by = pl.y;
+      if (S.scene === 'in') moveIn(wx * sp * dt, wy * sp * dt); else movePlayer(wx * sp * dt, wy * sp * dt);
+      pl.step += Math.hypot(pl.x - bx, pl.y - by) / (sprint ? 3.3 : 2.3) * Math.PI * 2;
+      pl.dir = ((Math.round(Math.atan2(wy, wx) / (Math.PI / 4)) % 8) + 8) % 8;
+      { stepT -= dt; if (stepT <= 0) { stepT = 0.4; const sprinting = sprint && S.fatigue >= 15; noise(pl.x, pl.y, hold ? 5 : sprinting ? 7 : 2.2 * (has('soft') ? 0.6 : 1) * (has('loud') ? 1.5 : 1), !!hold || sprinting); } }
+    }
+   } else { pl.moving = false; $('act').className = 'rb off'; $('actl').style.display = 'none'; }
+    hud(dt); if (!fading) { if (S.scene === 'in') zomTick(dt); else worldTick(dt); }     // 가방을 여는 동안에도 시간은 흐른다
+    if (!sheetOpen) findTarget();
+    saveT += dt; if (saveT > 8) { saveT = 0; save(); }
+  }
+  draw(t); requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && started) save(); });
+
+const hot = window.claude && window.claude.hot;
+function boot(saved) {
+  loadMap().then(() => {
+    for (const k of Object.keys(WALLS)) pats[k] = mkPat(k);
+    grain = mkGrain();
+    TIP = M.blds.find(b => b.n === 'TIP 생활관') || null; setupBlds(); markClosed(); setupPlaces();
+    findSpawn(); S.wx = pl.x; S.wy = pl.y;
+    const q = new URLSearchParams(location.search);
+    if (q.get('zi')) { zi = +q.get('zi'); Z = zoomTo = ZS[zi] / D; }
+    if (q.get('flat')) flat = true;
+    camX = pl.x; camY = pl.y;
+    buildMapImage();
+    $('credit').textContent = $('credit2').textContent = M.credit;
+    const sv = load() || (saved && saved.seed ? saved : null), go = $('go');
+    go.disabled = false; go.textContent = sv ? '이어하기' : '새 게임';
+    go.addEventListener('click', () => sv ? resume(sv) : openCreator());
+    if (sv) { $('go2').style.display = 'block'; $('go2').addEventListener('click', openCreator); }
+    if (q.get('shot')) {                               // 화면 점검용
+      S.seed = 12345; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; buildFloor(); initZoms(); S.scene = q.get('scene') || 'world'; window.addEventListener('error', e => { document.title = 'ERR ' + e.message + ' @' + e.lineno; }); $('start').style.display = 'none'; started = true;
+      if (S.scene === 'in') { pl.x = IN.home.x; pl.y = IN.home.y; }
+      if (q.get('x')) { pl.x = +q.get('x'); pl.y = +q.get('y'); }
+      if (q.get('a1')) { S.fl.act1 = 1; if (PLACES[+q.get('a1')]) { pl.x = camX = PLACES[+q.get('a1')].x + 3; pl.y = camY = PLACES[+q.get('a1')].y + 3; } for (let i = 0; i < 200; i++) worldTick(1.2); S.hp = 100; S.inf = 0; for (const z of wz.slice(0, 3)) { z.x = pl.x + 6 + Math.random() * 6; z.y = pl.y - 4 + Math.random() * 8; } }
+      if (q.get('dir')) { pl.dir = +q.get('dir'); pl.moving = !!q.get('mv'); pl.step = 1.2; }
+      if (q.get('door')) for (const d of IN.doors) d.st = 'open';
+      camX = pl.x; camY = pl.y;
+      if (q.get('cc')) { started = false; openCreator(); $('nick').value = '찬우'; S.ch.hair = 3; S.ch.jk = 2; applyLook(); ccFill(); for (let i = 0; i < 20; i++) ccDraw(); }
+      S.ch.name = S.ch.name || '학생'; if (!S.ch.tr.length) S.ch.tr = ['gym', 'soft', 'rhin'];
+      if (q.get('bk')) { const kk = q.get('bk'), sk = +q.get('skip') || 0, A = M.blds.filter(b => b !== TIP && (kk === 'shop' ? b.shops && b.shops.some(s => s.s === q.get('s')) : b.k === kk)).sort((a, b) => Math.hypot(a.cx - pl.x, a.cy - pl.y) - Math.hypot(b.cx - pl.x, b.cy - pl.y)); if (A[sk]) { S.floor = 'b' + A[sk].i + (q.get('lv') ? '_' + q.get('lv') : ''); buildFloor(); initZoms(); if (q.get('calm')) zoms.length = 0; pl.x = camX = +q.get('x') || 6; pl.y = camY = +q.get('y') || 7.5; S.scene = 'in'; } }
+      if (q.get('fl')) { S.floor = isNaN(+q.get('fl')) ? q.get('fl') : +q.get('fl'); buildFloor(); initZoms(); pl.x = +q.get('x') || 17.5; pl.y = +q.get('y') || 7.5; camX = pl.x; camY = pl.y; for (const d of IN.doors) if (q.get('door')) d.st = 'open'; }
+      if (q.get('sms')) showSms(EVENTS[0].sms);
+      if (q.get('play') === '3') runBot3(); else if (q.get('play') === '2') runBot2(q.get('calm')); else if (q.get('play')) runBot(q.get('calm'));
+      if (q.get('ph')) { S.log.push([0, 520, '개강 첫날, 휴강. 912호 문을 잠갔다.'], [0, 545, '기록을 주웠다: 도윤 선배의 포스트잇'], [0, 610, FLAVOR[8]], [0, 640, FLAVOR[7]]); S.notes.post = 1; S.notes.ra = 1; if (q.get('ph') === '2') readNote('lab'); else togglePhone(); }
+      if (q.get('zom')) { zoms.length = 0; zoms.push({ x: pl.x + 2.5, y: pl.y, hp: 100 }, { x: pl.x - 3, y: pl.y, hp: 100 }); initZoms(); zoms[0].dir = 4; zoms[1].dir = 7; if (q.get('zom') === '2') { for (const z of zoms) z.stun = 99; } S.inf = 23; S.hp = 52; }
+      if (q.get('sim')) {                                // 규칙 점검: 붙어서 맞기, 밀치기, 무기로 쓰러뜨리기, 뒤지기, 치료제
+        const log = []; S.inv.push('pan', 'sanitizer', 'sample', 'sample', 'sample', 'sample'); S.inf = 0; S.hp = 100;
+        for (let i = 0; i < 120; i++) zomTick(0.05); log.push('hp' + S.hp + ' inf' + S.inf.toFixed(1) + ' st' + zoms.map(z => z.st).join(','));
+        let n = 0; while (zoms.length && n++ < 200) { atkCd = 0; const z = zoms[0]; if (Math.hypot(z.x - pl.x, z.y - pl.y) < 1.9) attack(z); zomTick(0.05); }
+        log.push('left' + zoms.length + ' drops' + S.drops.length + ' loot' + S.drops.map(d => S.conts[d.id].join('+')).join('/'));
+        S.inv.push('sample'); useItem('sample'); log.push('cure' + (S.inv.indexOf('cure') >= 0)); useItem('cure'); log.push('inf' + S.inf);
+        S.inf = 100; needs(1); log.push('deaths' + S.deaths + ' zoms' + zoms.length + ' json' + JSON.stringify(S).length);
+        document.title = log.join(' | ');
+      }
+      if (q.get('st')) { S.hunger = 30; S.thirst = 10; S.fatigue = 60; S.inv.push('water5', 'rice', 'kimbap', 'cancoffee'); }
+      if (q.get('bag')) { openSheet(null); select(q.get('bag')); }
+      if (q.get('open')) { computeVis(); findTarget(); if (target && target.o) openSheet(target.o); }
+      if (q.get('intro')) { started = false; storyI = +q.get('intro') - 1; showStory(); }
+      if (q.get('map')) toggleMap();
+    }
+    if (hot && hot.snapshot) hot.snapshot(() => { save(); return S; });
+    requestAnimationFrame(frame);
+  }).catch(err => { $('go').textContent = '지도를 불러오지 못했습니다'; console.error(err); });
+}
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+window.__g = { pl, M, movePlayer, sheet: zb => { buildSprites(zb); return { SPR, TSPR }; } };
+})();

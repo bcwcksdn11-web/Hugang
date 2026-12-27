@@ -650,6 +650,7 @@ function drawWorld(t) {
     else if (l.k !== 'water' && Z >= 6) { g.strokeStyle = l.k === 'hedge' ? '#6f8e63' : 'rgba(60,62,66,.55)'; g.lineWidth = l.k === 'hedge' ? 1 : 0.25; g.beginPath(); path(l.p); g.stroke(); }
   }
   if (Z >= 6 && grain) { g.fillStyle = grain; g.globalAlpha = 0.5; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = 1; }
+  drawWayGround(x0, y0, x1, y1);
   /* 그림자와 바닥 그늘 */
   g.fillStyle = 'rgba(26,34,46,.2)'; g.beginPath();
   for (const b of vB) {
@@ -705,6 +706,7 @@ function drawWorld(t) {
       u.fillStyle = '#22262b'; u.fillText(b.n, sx, sy + 0.5);
     }
   }
+  drawSignTags();
   drawPlaceMarks();
   drawFx();
   drawStick();
@@ -730,7 +732,7 @@ const DAYS = ['화', '수', '목', '금', '토', '일', '월'];
 function hud(dt) {
   const dm = dt * 1440 / 2700; gameMin += dm; if (gameMin >= 1440) { gameMin -= 1440; gameDay++; }   // 하루 = 현실 45분
   if (started) needs(dm);
-  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); vitals(); if (started) { syncEq(); syncBag(); } if (statOpen()) renderStat(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
+  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); vitals(); if (started) { syncEq(); syncBag(); wayTick(); } if (statOpen()) renderStat(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
   const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
   $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   $('clock').lastElementChild.textContent = '2021. 3. ' + (2 + gameDay) + '. ' + DAYS[gameDay % 7];
@@ -934,7 +936,7 @@ masterkey|마스터키|잡화|0.05|건물의 잠긴 문과 현관 셔터를 연�
 cure|임시 치료제|의약|0.1|감염을 가라앉힌다. 만드는 데 든 것을 생각하면 아껴야 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
 
 /* 장소와 가구에 따라 나오는 물건이 다르다. [최소, 최대] 번 뽑고, 숫자는 뽑힐 비중 */
-const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], trainkey: ['trainkey'], jerry: ['diesel'] };
+const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel'] };
 const LOOT = {
   'cvs:counter': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
   'cvs:fridge': [3, 6, 'water5:8 water2:4 cola:5 ion:5 cancoffee:6 edrink:4 milk:3 beer:3 kimbap:4 dosirak:3'],
@@ -1445,6 +1447,7 @@ function buildFloor() {
   const SPN = { cvs: 'cvn', clinic: 'phn', police: 'pol' }; let spn = 0;                 // 편의점·의원·파출소 쪽지는 처음 들어간 그런 가게에 놓인다
   if (isB(F)) for (const rt in SPN) { if (spn || S.notes[SPN[rt]]) continue; const A = IN.list.filter(o => o.room === rt && (o.k === 'register' || o.k === 'desk')); if (A.length) { A[0].note = SPN[rt]; spn = 1; } }
   if (isB(F) && !spn) { const R3 = mulberry(strHash('gn' + F)); if (R3() < 0.4) { const C = IN.list.filter(o => o.cont && o.cont !== 'fire'); if (C.length) C[(R3() * C.length) | 0].note = 'g' + (1 + ((R3() * GNOTE.length) | 0)); } }
+  if (F === 8) { const d = IN.doors.find(q => q.n === '812호'); if (d) { d.st = 'locked'; const A = IN.list.filter(o => o.cont && o.room === 'dorm' && Math.abs(o.x - d.x) <= 2 && o.y > 9); if (A.length) { A[0].fix = 'hoard'; A[0].note = 'h812'; } } }   // 8층 냉장고를 턴 방. 마스터키가 있어야 열린다
   for (const d of IN.doors) if (S.doors[d.id]) d.st = 'open';
   IN.dmap = new Array(w * h).fill(null); for (const d of IN.doors) IN.dmap[d.y * w + d.x] = d; vis = null; visKey = '';
   for (const o of IN.list) { const m = S.mv[o.id]; if (m) { if (IN.o[o.y * w + o.x] === o) IN.o[o.y * w + o.x] = null; o.x = m[0]; o.y = m[1]; } }   // 옮겨 둔 가구는 옮긴 자리에
@@ -1512,6 +1515,7 @@ const ICON = {
   heart: SVGF('M12 21 4.500 13.300a5 5 0 0 1 7.100-7.100l.400.400.400-.400a5 5 0 0 1 7.100 7.100z'),
   card: SVGF('M2 5h20v14H2zm3 3.500v5h5v-5zm7 0v1.700h7V8.500zm0 3.300v1.700h5v-1.700z'),
   call: SVGF('M6.500 3 10 3.500l1 4.500-2.200 1.500a11 11 0 0 0 5.700 5.700L16 13l4.500 1 .500 3.500C21 19.500 19.500 21 17.500 21 9.500 21 3 14.500 3 6.500 3 4.500 4.500 3 6.500 3z'),
+  check: SVGF('M4 3h16v18H4zm3.500 4.200 1.600 1.600 3-3 1.200 1.200-4.200 4.200L6.300 8.400zM14.500 7h3.500v1.800h-3.500zM7 14h11v1.800H7zm0 3.200h8V19H7z'),
   gear: SVGF('M10 2h4l.600 2.700 1.700.700 2.300-1.500 2.800 2.800-1.500 2.300.700 1.700L23.300 11v4l-2.700.600-.700 1.700 1.500 2.300-2.800 2.800-2.300-1.500-1.700.700L14 22h-4l-.600-2.700-1.700-.700-2.300 1.500-2.800-2.800 1.500-2.300-.700-1.700L.700 13v-4l2.700-.600.700-1.700-1.500-2.300 2.800-2.800 2.300 1.500 1.700-.700zm2 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z'),
 };
 const CATI = {   // 물건 종류별 표식: [바탕색, 그림]
@@ -1539,7 +1543,7 @@ function findTarget() {
     let m = 1e9; const P = TIP.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length; m = Math.min(m, distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1])); }
     if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
     for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5) target = { enter: p, label: p.n + ' 들어가기' };
-    for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: b.d ? '내려놓은 물건 줍기' : '떨어진 가방 줍기' };
+    for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: b.n ? b.n + ' 뒤지기' : b.d ? '내려놓은 물건 줍기' : '떨어진 가방 줍기' };
   }
   aimFind(); atkHud();
   const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter ? 'enter' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
@@ -1572,7 +1576,7 @@ function act() {
   }
   if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => { sfx('open'); openSheet(T.o); }; noise(pl.x, pl.y, 2.5); }
   else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) sfx('locked'), toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); sfx('door'); save(); } }
-  else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast(T.wd.d ? '다시 챙겼다.' : '가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
+  else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } scanInv(); if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast(T.wd.d === 2 ? '쓸 만한 걸 챙겼다.' : T.wd.d ? '다시 챙겼다.' : '가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
   else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
   else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
   else if (T.o.k === 'stairs') goStairs(T.o.dir);
@@ -1627,7 +1631,7 @@ function useItem(id) {
     const n = S.inv.filter(v => v === 'sample').length, s = S.inv.indexOf('sanitizer');
     if (!S.notes.lab) { $('desc').textContent = '이걸로 뭘 하는지 모르겠다. 어디 적혀 있을 것 같은데.'; return; }
     if (n < 5 || s < 0) { $('desc').textContent = '검체 다섯 개와 손소독제 하나가 필요하다. 지금 검체는 ' + n + '개' + (s < 0 ? ', 손소독제는 없다.' : '.'); return; }
-    S.inv.splice(s, 1); for (let k = 0; k < 5; k++) S.inv.splice(S.inv.indexOf('sample'), 1); S.inv.push('cure'); sel = null; renderSheet(); $('desc').textContent = '임시 치료제를 만들었다.'; logAdd('도윤 선배의 노트대로 임시 치료제를 만들었다.'); save(); return;
+    S.inv.splice(s, 1); for (let k = 0; k < 5; k++) S.inv.splice(S.inv.indexOf('sample'), 1); S.inv.push('cure'); S.fl.cure = 1; sel = null; renderSheet(); $('desc').textContent = '임시 치료제를 만들었다.'; logAdd('도윤 선배의 노트대로 임시 치료제를 만들었다.'); save(); return;
   }
   if (id === 'cure') { S.inv.splice(i, 1); S.inf = 0; S.infHold = 0; sel = null; renderSheet(); $('desc').textContent = '열이 내렸다. 살 것 같다.'; save(); return; }
   if (MED[id]) { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, MED[id]); sel = null; renderSheet(); $('desc').textContent = S.inf > 0 ? '열이 좀 내렸다. 낫는 건 아니고 잠깐 멈춘 거다.' : '딱히 달라진 건 없다.'; save(); return; }
@@ -1722,7 +1726,9 @@ function renderSheet() {
   if (hasC) $('dropb').style.display = 'none';
   $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나, 마시거나, 손에 들 수 있습니다.' : '물건을 누르면 설명이 나옵니다. 필요 없는 건 버리기로 발밑에 내려놓습니다.';
 }
-function openSheet(o) { sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('sheet').style.display = 'flex'; renderSheet(); }
+function openSheet(o) {
+  if (o && o.label === '역무실 책상' && S.notes.r4 && !S.fl.memo) { const i = S.inv.indexOf('n:r4'); if (i >= 0) { S.inv.splice(i, 1); lootOf(o).push('n:r4'); } S.fl.memo = 1; toast('어린이집 알림장을 책상 위에 펴 놨다. 누가 보면 좋겠다.', 3800); logAdd('역무실 책상에 어린이집 알림장을 두고 왔다.'); }
+  sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('sheet').style.display = 'flex'; renderSheet(); }
 function closeSheet() { sheetOpen = false; sheetObj = null; $('sheet').style.display = 'none'; save(); }
 $('sheetx').addEventListener('click', closeSheet);
 $('useb').addEventListener('click', () => { if (sel) useItem(sel); });
@@ -1823,6 +1829,7 @@ function drawIn() {
       else if (hf < 0.16 && WALLC[rm] === '#d9cdb8') { g.fillStyle = shade(['#3d6fb0', '#b5482f', '#4f7f52', '#8a8f96'][(hf * 400) & 3], dm2); g.fillRect(x + 0.25, y + 0.35, 0.45, 0.3); g.fillRect(x + 0.2, y + 0.45, 0.2, 0.3); }
       else if (hf > 0.94) { g.fillStyle = shade(c, 0.72 * dm2); g.fillRect(x + 0.1, y + 0.2, 0.7, 0.08); g.fillRect(x + 0.3, y + 0.5, 0.5, 0.06); } } }
 
+  drawTrail();
   g.fillStyle = 'rgba(20,26,34,.28)'; g.beginPath(); g.ellipse(pl.x, pl.y, 0.42, 0.42, 0, 0, 7); g.fill();
   screen();
   const pd = Math.floor(pl.x) + Math.floor(pl.y);
@@ -1896,6 +1903,14 @@ const NOTES = {
   pol: ['지구대 근무 일지', '02:10 정왕시장 앞 소란 신고 3건\n02:40 출동 인원 복귀 안 함\n03:30 무전 응답 없음\n\n장비 보관함은 열어 둠. 필요한 사람 쓰세요.', 'pol', 'police', 'desk', 0],
   cvn: ['편의점 인수인계', '폐기 시간 지난 삼각김밥은 드셔도 됩니다. 저는 못 본 걸로 할게요.\n밤에 누가 문을 계속 두드려요. 손님은 아닌 것 같아요.\n도시락 발주는 안 넣었습니다. 받을 사람이 없을 것 같아서요.', 'cv', 'cvs', 'register', 0],
   phn: ['의원 접수대 메모', '오늘 발열 환자만 40명 넘음. 해열제 떨어짐.\n원장님이 보건소에 전화했는데 계속 통화 중.\n\n(뒷면) 약품장 열쇠 안 잠갔어요. 필요한 분 가져가세요.', 'ph', 'clinic', 'register', 0],
+  r1: ['찢어진 전단', '[시흥시] 임시 대피 열차 운행 안내\n4호선 정왕역 상행 승강장, 3월 2일 06시부터.\n차량은 통제 중입니다. 걸어서 이동하십시오.\n\n(매직으로) 차 다 막힘. 큰길 따라 걸어가는 게 제일 빠름', null],
+  r2: ['캐리어 이름표 뒷면', '엄마, 나 역으로 가. 폰이 꺼져서 여기 적어 둠.\n앞에 가는 아저씨가 바닥에 스프레이로 화살표 그리면서 가고 있어.\n주황색 보이면 그게 맞는 길이래.\n\n캐리어는 바퀴 소리 때문에 여기 두고 감.', null],
+  r3: ['영수증 뒷면', '생수 2, 삼각김밥 3, 건전지.\n\n(볼펜으로) 골목으로 질러가다가 큰일 날 뻔함.\n파란 표지판 있는 큰길로만 갈 것. 돌아가도 그게 빠름.', null],
+  r4: ['어린이집 알림장', '학부모님께.\n정왕역 광장에서 기다리겠습니다. 못 만나면 역무실에 메모 남겨 주세요.\n아이들 물이랑 간식은 제가 챙겼습니다.\n\n해님반 담임', null],
+  r5: ['택배 송장', '받는 곳: 정왕역 역무실\n내용물: 비상발전기용 경유 20L\n배송 상태: 지연\n\n(뒤에) 기사님이 못 온다고 함. 급하면 근처 주유소에서 말통으로 받아 가라고 함.', null],
+  r6: ['빈 스프레이 통에 감긴 테이프', '화살표 그리던 사람입니다.\n페인트가 여기서 떨어졌습니다. 죄송합니다.\n여기부터는 파란 표지판이랑 고가 선로를 보고 가면 됩니다. 역은 선로 바로 밑이에요.\n\n다들 무사히 타세요.', null],
+  sd: ['드론 메모리 카드', '마지막 영상.\n역 광장. 사람들이 서 있는데 아무도 안 움직인다.\n대합실 유리문 안쪽에서 역무원 조끼 입은 사람이 계속 문에 부딪힌다.\n승강장에 열차. 불은 꺼져 있음.\n\n영상은 광장 가로등에 부딪히면서 끝난다.', null],
+  h812: ['812호 문 안쪽 메모', '다 가져온 거 맞음. 미안.\n근데 나눠 먹으면 사흘이고 혼자 먹으면 3주임.\n\n(밑에 작게) 혼자 먹으니까 맛이 없다.\n문은 안 열 거임. 열쇠 있는 사람이 오면 그때는 가져가도 됨.', null],
   doyun: ['도윤 선배의 휴대폰', '잠금화면에 안 보내진 메시지가 떠 있다.\n\n"912 애들아 내려오지 마. 꼭 내려와야 되면 계단으로만 와.\n1층 사감실 열쇠 보관함에 마스터키 있음. 현관 셔터 그걸로 열려.\n냉장고 내 칸에 있는 거 그냥 너네 먹어라."', null],
 };
 GNOTE.forEach((n, i) => { NOTES['g' + (i + 1)] = n; });
@@ -1911,6 +1926,7 @@ function logAdd(t) { S.log.push([gameDay, Math.floor(gameMin), t]); if (S.log.le
 function scanInv() {                                    // 가방에 새로 들어온 것 가운데 이야기와 얽힌 것을 챙긴다
   for (const id of S.inv) {
     if (id.slice(0, 2) === 'n:' && !S.notes[id.slice(2)]) { const k = id.slice(2); S.notes[k] = 1; logAdd('기록을 주웠다: ' + NOTES[k][0]); readNote(k); }
+    if (id === 'pistol' && !S.fl.gun) { S.fl.gun = 1; logAdd('지구대 보관함에서 권총을 챙겼다.'); }
     if (id === 'masterkey' && !S.fl.key) { S.fl.key = 1; logAdd('마스터키 획득. 잠긴 문이랑 현관 셔터가 열린다.'); }
   }
 }
@@ -1918,7 +1934,7 @@ function readNote(k) { $('rdt').textContent = NOTES[k][0]; $('rdb').textContent 
 $('rdx').addEventListener('click', () => { $('reader').style.display = 'none'; });
 /* ---------- 폰 ----------
    폰 버튼을 누르면 손에 든 폰이 화면에 뜬다. 기능은 전부 앱으로 들어 있다. */
-const APPS = [['log', '일지', '#d9a520', 'note'], ['notes', '기록', '#5b7a99', 'folder'], ['sms', '문자', '#4f9a61', 'bubble'], ['map', '지도', '#c2664a', 'map'], ['body', '건강', '#c94f5a', 'heart'], ['id', '학생증', '#27406a', 'card'], ['call', '전화', '#3f9a8a', 'call'], ['set', '설정', '#6b7078', 'gear']];
+const APPS = [['todo', '할 일', '#b5482f', 'check'], ['log', '일지', '#d9a520', 'note'], ['notes', '기록', '#5b7a99', 'folder'], ['sms', '문자', '#4f9a61', 'bubble'], ['map', '지도', '#c2664a', 'map'], ['body', '건강', '#c94f5a', 'heart'], ['id', '학생증', '#27406a', 'card'], ['call', '전화', '#3f9a8a', 'call'], ['set', '설정', '#6b7078', 'gear']];
 let phApp = '', callMsg = '';
 const phoneOpen = () => $('phone').style.display === 'flex';
 const smsGot = () => EVENTS.filter(e => e.sms && S.ev[e.id]);
@@ -1937,6 +1953,13 @@ function renderPhone() {
   const el = $('phl'); el.textContent = ''; $('phn').textContent = APPS.find(a => a[0] === phApp)[1]; $('phc').textContent = '';
   const stamp = (d, m) => '3월 ' + (2 + d) + '일 ' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   const add = (h, t, fn) => { const b = document.createElement(fn ? 'button' : 'div'); b.className = 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; b.append(s, p); if (fn) b.addEventListener('click', fn); el.appendChild(b); return b; };
+  if (phApp === 'todo') {
+    const row = q => { const dn = !!q[4](), r = add(dn ? '끝남' : q[0] === 'm' ? '지금 할 일' : '곁가지', q[1]); r.classList.add('qd'); if (dn) r.classList.add('done'); else { const p = document.createElement('p'); p.className = 'sub'; p.textContent = q[2]; r.appendChild(p); } };
+    const M0 = QUESTS.filter(q => q[0] === 'm' && q[3]()), S0 = QUESTS.filter(q => q[0] === 's' && q[3]()), cur = M0.filter(q => !q[4]()), old = M0.filter(q => q[4]());
+    for (const q of cur) row(q); for (const q of S0.filter(q => !q[4]())) row(q); for (const q of old.concat(S0.filter(q => q[4]()))) row(q);
+    $('phc').textContent = old.length + S0.filter(q => q[4]()).length + ' / ' + (M0.length + S0.length);
+    if (!S0.length) add('', '기록을 읽다 보면 할 일이 더 생긴다.');
+  }
   if (phApp === 'log') { if (!S.log.length) add('', '아직 적힌 것이 없다.'); for (let i = S.log.length - 1; i >= 0; i--) add(stamp(S.log[i][0], S.log[i][1]), S.log[i][2]); }
   if (phApp === 'notes') { const K = Object.keys(S.notes); if (!K.length) add('', '주운 기록이 없다. 층마다 누군가 남긴 것이 있다.'); for (const k of K) add('기록', NOTES[k][0], () => readNote(k)); $('phc').textContent = K.length + ' / ' + Object.keys(NOTES).length; }
   if (phApp === 'sms') { const E = smsGot(); if (!E.length) add('', '받은 문자가 없다.'); for (let i = E.length - 1; i >= 0; i--) add(stamp(Math.floor(E[i].t / 1440), E[i].t % 1440), E[i].sms); }
@@ -1959,6 +1982,7 @@ function renderPhone() {
   if (phApp === 'set') {
     add('효과음', OPT.snd ? '켜짐 · 누르면 끈다' : '꺼짐 · 누르면 켠다', () => { OPT.snd = OPT.snd ? 0 : 1; optSave(); if (OPT.snd) { auOn(); setTimeout(() => sfx('ui'), 120); } renderPhone(); });
     add('재난문자 소리', S.mute ? '무음 · 내 폰은 안 울린다' : '켜짐 · 문자가 오면 주변이 듣는다', () => { S.mute = !S.mute; save(); renderPhone(); });
+    add('길 화살표', OPT.arrow ? '켜짐 · 역 방향을 화면 가장자리에 띄운다' : '꺼짐 · 길에 있는 표지판과 흔적만 보고 간다', () => { OPT.arrow = OPT.arrow ? 0 : 1; optSave(); renderPhone(); });
     add('', '아이폰은 옆면 무음 스위치가 켜져 있으면 효과음이 안 난다.');
     add('나가기', '저장하고 처음 화면으로', () => { save(); location.reload(); });
   }
@@ -2056,9 +2080,133 @@ function drawWz(z) {
   const zp = zPos(z); blit(zSpr(z), zp[0], zp[1]); if (z.wu > 0) bangs.push([z.x, z.y]); if (z.hb > 0 && z.hp > 0) bars.push([z.x, z.y, z.hp / (z.mh || 100)]);
 }
 const propCache = new Map(), tmpP = [];
+/* ---------- 길잡이 ----------
+   역까지 가는 길은 화면 화살표 대신 길에 남은 것들로 알려 준다: 바닥의 스프레이 화살표, 파란 표지판, 사람들이 두고 간 짐. */
+let WAY = null, RG = null; const signQ = [];
+function roadGraph() {
+  if (RG) return RG; RG = new Map();
+  const node = (x, y) => { const k = Math.round(x) * 8192 + Math.round(y); let n = RG.get(k); if (!n) { n = { x, y, e: [] }; RG.set(k, n); } return n; };
+  for (const r of M.roads) {
+    if (r.s === 'steps' || r.s === 'motorway' || r.s === 'motorway_link') continue; const P = r.p, cost = r.c >= 3 ? 0.8 : r.c === 2 ? 1 : r.c === 1 ? 1.25 : 1.5;   // 큰길을 조금 더 쳐준다
+    for (let i = 0; i + 3 < P.length; i += 2) { const a = node(P[i], P[i + 1]), b = node(P[i + 2], P[i + 3]); if (a === b) continue; const L = Math.hypot(b.x - a.x, b.y - a.y); a.e.push([b, L * cost, r.w]); b.e.push([a, L * cost, r.w]); }
+  }
+  return RG;
+}
+function wayPath(sx, sy, tx, ty) {                      // 길을 따라 가장 덜 돌아가는 경로: [x, y, 길 너비]
+  const G = roadGraph(); let s = null, t = null, sd = 1e9, td = 1e9;
+  for (const n of G.values()) { let d = Math.hypot(n.x - sx, n.y - sy); if (d < sd) { sd = d; s = n; } d = Math.hypot(n.x - tx, n.y - ty); if (d < td) { td = d; t = n; } }
+  if (!s || !t) return null; const D0 = new Map([[s, 0]]), P = new Map(), W0 = new Map(), Q = [[0, s]], done = new Set();
+  while (Q.length) {
+    let bi = 0; for (let i = 1; i < Q.length; i++) if (Q[i][0] < Q[bi][0]) bi = i; const [dd, n] = Q.splice(bi, 1)[0]; if (done.has(n)) continue; done.add(n); if (n === t) break;
+    for (const [m, c, w] of n.e) { const nd = dd + c; if (!(D0.get(m) <= nd)) { D0.set(m, nd); P.set(m, n); W0.set(m, w); Q.push([nd, m]); } }
+  }
+  if (!done.has(t)) return null; const out = []; let c = t; while (c) { out.push([c.x, c.y, W0.get(c) || 6]); c = P.get(c); } return out.reverse();
+}
+function wayLine(P) {                                   // 경로 위에서 d미터 간 지점의 위치와 방향
+  const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const len = cum[cum.length - 1], at = d => { d = clamp(d, 0, len - 0.01); let i = 1; while (cum[i] < d) i++; const a = P[i - 1], b = P[i], L = (cum[i] - cum[i - 1]) || 1, k = (d - cum[i - 1]) / L; return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, w: b[2] }; };
+  return { cum, len, at };
+}
+function waySigns(P, label, col, every) {               // 표지판: 꺾이는 곳마다 하나, 곧게 갈 때는 띄엄띄엄
+  const Ln = wayLine(P), marks = [8];
+  for (let i = 1; i + 1 < P.length; i++) { const a = P[i - 1], b = P[i], c = P[i + 1]; let dt = Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])); if (dt > Math.PI) dt = 2 * Math.PI - dt; if (dt > 0.5) marks.push(Ln.cum[i]); }
+  const all = []; let last = -1e9;
+  for (const m of marks) { while (last > 0 && m - last > every * 1.5) { last += every; all.push(last); } if (m - last > 30) { all.push(m); last = m; } }
+  while (Ln.len - last > every * 1.4) { last += every; all.push(last); }
+  for (const d of all) {
+    if (d > Ln.len - 25) continue; const q = Ln.at(Math.max(1, d - 4)), f = Ln.at(Math.min(Ln.len - 1, d + 7)), off = q.w / 2 + 1.5; let x = q.x - q.uy * off, y = q.y + q.ux * off;
+    if (insideBuilding(x, y)) { x = q.x + q.uy * off; y = q.y - q.ux * off; } if (insideBuilding(x, y)) { x = q.x; y = q.y; }
+    WAY.signs.push({ pr: 20, x, y, ux: f.ux, uy: f.uy, v: 0.3, r: 1, lab: label, col, left: Math.max(50, Math.round((Ln.len - d) / 50) * 50) });
+  }
+}
+function wayInit() {
+  if (WAY || !M.roads.length || !PLACES.length || !TIP) return; WAY = { arrows: [], signs: [], L: null };
+  const st = PLACES[0], P = wayPath(TIP.cx, TIP.cy, st.x, st.y); if (!P || P.length < 2) return;
+  const Ln = WAY.L = wayLine(P);
+  for (let d = 16; d < Ln.len - 280; d += 44 + hash2(d | 0, 7) * 16) {       // 화살표는 역 300m 앞에서 끊긴다(페인트가 떨어졌다)
+    const q = Ln.at(d), f = Ln.at(d + 7), off = Math.max(0.6, q.w / 2 - 1.3), x = q.x - q.uy * off, y = q.y + q.ux * off; if (insideBuilding(x, y)) continue;
+    WAY.arrows.push({ x, y, a: Math.atan2(f.uy, f.ux) + (hash2(d | 0, 3) - 0.5) * 0.25 });
+  }
+  waySigns(P, '정왕역', '#2f6db5', 300);
+  let gp = null, gd = 1e9; for (const p of PLACES) if (String(p.f).slice(0, 2) === 'gs') { const d = Math.hypot(p.x - st.x, p.y - st.y); if (d < gd) { gd = d; gp = p; } }
+  if (gp) { const P2 = wayPath(st.x, st.y, gp.x, gp.y); if (P2 && P2.length > 1) waySigns(P2, '주유소', '#c9701f', 260); }
+  propCache.clear();
+}
+function wayTick() {                                    // 밖에 처음 나왔을 때 짐을 놓고, 화살표를 처음 보면 한 번 알려 준다
+  if (!S.fl.act1 || S.scene !== 'world') return; wayInit(); seedCrumbs();
+  if (!S.fl.tipWay && WAY) for (const a of WAY.arrows) if (Math.hypot(a.x - pl.x, a.y - pl.y) < 9) { S.fl.tipWay = 1; toast('길바닥에 누가 주황색 스프레이로 화살표를 그려 놨다.', 3800); logAdd('길바닥에 주황색 화살표가 있다. 누가 역 쪽으로 그려 놓고 간 것 같다.'); break; }
+}
+function seedCrumbs() {                                 // 역으로 걸어간 사람들이 두고 간 짐. 한 판에 한 번만 놓는다
+  if (S.fl.crumb || !WAY || !WAY.L) return; S.fl.crumb = 1; if (!S.wd) S.wd = [];
+  const Ln = WAY.L, R = mulberry(strHash(S.seed + 'crumb')), POOL = 'water5 water5 snack choco ebar band mask socks towel battery lighter umbrella sneakers cupramen wipes cap'.split(' ');
+  const NAMES = ['버려진 캐리어', '누가 두고 간 배낭', '길가의 쇼핑백', '떨어진 등산 가방', '버려진 손수레', '놓고 간 보따리'], NOTE = { 0: 'r1', 1: 'r2', 3: 'r3', 5: 'r4', 6: 'r5' };
+  const put = (d, items, n) => { const q = Ln.at(d), off = q.w / 2 + 0.9; let x = q.x - q.uy * off, y = q.y + q.ux * off; if (insideBuilding(x, y)) { x = q.x; y = q.y; } S.wd.push({ x, y, L: items, d: 2, n }); };
+  let i = 0; for (let d = 70; d < Ln.len - 330; d += 150 + R() * 70, i++) { const L = [], k = 1 + ((R() * 3) | 0); for (let j = 0; j < k; j++) L.push(POOL[(R() * POOL.length) | 0]); if (NOTE[i]) L.push('n:' + NOTE[i]); put(d, L, NAMES[i % NAMES.length]); }
+  put(Ln.len - 285, ['n:r6', 'tape'], '빈 스프레이 통'); put(Ln.len - 55, ['n:sd', 'battery', 'powerbank'], '떨어진 드론');
+}
+function drawWayGround(x0, y0, x1, y1) {                // 길바닥 화살표: 바닥 그림과 같은 좌표에 그려서 길에 붙어 보인다
+  if (!WAY || Z < 5) return; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 0.3; g.strokeStyle = 'rgba(236,104,44,.92)';
+  for (const a of WAY.arrows) { if (a.x < x0 || a.x > x1 || a.y < y0 || a.y > y1) continue; const c = Math.cos(a.a), s = Math.sin(a.a), hx = a.x + c * 1.5, hy = a.y + s * 1.5;
+    g.beginPath(); g.moveTo(a.x - c * 1.5, a.y - s * 1.5); g.lineTo(hx, hy); g.moveTo(hx - c * 0.9 - s * 0.7, hy - s * 0.9 + c * 0.7); g.lineTo(hx, hy); g.lineTo(hx - c * 0.9 + s * 0.7, hy - s * 0.9 - c * 0.7); g.stroke(); }
+}
+function drawSignTags() {                               // 표지판 글자는 선명한 겹에: 이름, 남은 거리, 가야 할 쪽 화살표
+  u.font = '700 12px Pretendard, sans-serif'; u.textAlign = 'left'; u.textBaseline = 'middle';
+  for (const e of signQ) {
+    const sx = SX(e.x, e.y), sy = SY(e.x, e.y) - 3.75 * HK * Z; if (sx < 50 || sx > W - 50 || sy < 66 || sy > H - 30) continue;
+    const t = e.lab + ' ' + (e.left >= 1000 ? (e.left / 1000).toFixed(1) + 'km' : e.left + 'm'), w = Math.round(u.measureText(t).width + 36), x0 = Math.round(sx - w / 2), y0 = Math.round(sy - 11);
+    u.fillStyle = e.col; u.fillRect(x0, y0, w, 22); u.strokeStyle = '#fff'; u.lineWidth = 1.5; u.strokeRect(x0 + 2.5, y0 + 2.5, w - 5, 17); u.fillStyle = '#fff'; u.fillText(t, x0 + 27, sy + 0.5);
+    u.save(); u.translate(x0 + 15, sy); u.rotate(Math.atan2((e.ux + e.uy) / 2, e.ux - e.uy)); u.beginPath(); u.moveTo(7, 0); u.lineTo(0, -5.5); u.lineTo(0, -2); u.lineTo(-7, -2); u.lineTo(-7, 2); u.lineTo(0, 2); u.lineTo(0, 5.5); u.closePath(); u.fill(); u.restore();
+  }
+  signQ.length = 0; u.textAlign = 'center';
+}
+/* 건물 안 흔적: 가야 할 방까지 바닥에 남은 것. 9층은 급히 나가며 흘린 것, 5층은 핏자국, 1층은 발자국 */
+function pathIn(sx, sy, tx, ty) {                       // 가구를 피해 걷는 길. 문은 닫혀 있어도 지나간다고 본다
+  const w = IN.w, h = IN.h, D0 = new Int16Array(w * h).fill(-1), q = [tx + ty * w]; D0[q[0]] = 0;
+  for (let i = 0; i < q.length; i++) { const c = q[i], x = c % w, y = (c - x) / w; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const k = nx + ny * w, t = IN.t[k]; if (D0[k] >= 0 || (t !== 1 && t !== 3) || (IN.o[k] && !(nx === sx && ny === sy))) continue; D0[k] = D0[c] + 1; q.push(k); } }
+  if (D0[sx + sy * w] < 0) return []; const out = []; let x = sx, y = sy;
+  while (D0[x + y * w] > 0) { let bx = x, by = y; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay, k = nx + ny * w; if (nx >= 0 && ny >= 0 && nx < w && ny < h && D0[k] >= 0 && D0[k] < D0[bx + by * w]) { bx = nx; by = ny; } } out.push([bx, by, bx - x, by - y]); x = bx; y = by; }
+  return out;
+}
+function mkTrail() {
+  IN.trail = []; IN.trailK = 0; const F = S.floor; if (typeof F !== 'number' || S.fl.act1) return;
+  const st = IN.list.find(o => o.k === 'stairs' && o.dir === -1) || IN.list.find(o => o.k === 'stairs'), mk = S.inv.indexOf('masterkey') >= 0; let a = null, b = null, k = 0;
+  if (F === 9 && !S.fl.doyun) { a = IN.list.find(o => o.note === 'post'); b = st; k = 1; }
+  else if (F === 5 && !S.fl.doyun) { a = st; b = { x: 22, y: 3 }; k = 2; }
+  else if (F === 1) { a = st; b = mk ? IN.list.find(o => o.k === 'exit') : IN.list.find(o => o.fix === 'keybox'); k = 3; }
+  if (!a || !b) return; IN.trail = pathIn(a.x, a.y, b.x, b.y).filter(p => !IN.o[p[0] + p[1] * IN.w]); IN.trailK = k;
+}
+function drawTrail() {
+  const tk = S.floor + '|' + (S.fl.doyun ? 1 : 0) + (S.inv.indexOf('masterkey') >= 0 ? 1 : 0) + (S.fl.act1 ? 1 : 0) + '|' + IN.list.length; if (IN.tk !== tk) { IN.tk = tk; mkTrail(); }
+  const T = IN.trail, K = IN.trailK; if (!T || !T.length) return;
+  for (let i = 0; i < T.length; i++) {
+    const [x, y, dx, dy] = T[i], s = stOf(x, y); if (!s) continue; const dm = s === 2 ? 1 : 0.42, hv = hash2(x * 5 + 1, y * 9 + 2), cx = x + 0.5, cy = y + 0.5;
+    if (K === 1) { if (i % 3 === 2) continue; const c0 = ['#5d7fae', '#e0b93c', '#c9584a', '#f1efe9'][i % 4]; g.fillStyle = shade(c0, dm); g.fillRect(cx - 0.26 + hv * 0.2, cy - 0.16, 0.4, 0.26); g.fillStyle = shade(c0, dm * 0.8); g.fillRect(cx - 0.26 + hv * 0.2, cy + 0.06, 0.4, 0.04); if (hv < 0.6) { g.fillStyle = shade('#e8e4da', dm); g.fillRect(cx + 0.18, cy + 0.14, 0.2, 0.14); } }   // 양말, 마스크, 종이 같은 것
+    else if (K === 2) { g.fillStyle = shade('#8a1f1f', dm); g.fillRect(cx - 0.16 + hv * 0.2, cy - 0.14, 0.24, 0.2); g.fillRect(cx + 0.12 - hv * 0.25, cy + 0.14, 0.14, 0.12); if (i % 3 === 1) g.fillRect(cx - (dx ? 0.46 : 0.09), cy - (dy ? 0.46 : 0.09), dx ? 0.92 : 0.18, dy ? 0.92 : 0.18); }
+    else { g.fillStyle = shade('#3f3a35', dm); for (const sd of [0.17, -0.17]) { const o2 = sd > 0 ? 0.12 : -0.12; if (dx) g.fillRect(cx - 0.17 + o2, cy + sd - 0.07, 0.34, 0.14); else g.fillRect(cx + sd - 0.07, cy - 0.17 + o2, 0.14, 0.34); } }
+  }
+}
+/* ---------- 할 일 ----------
+   본 줄기는 처음부터 보이고, 곁가지는 관련 기록을 읽어야 생긴다. */
+const QUESTS = [
+  ['m', '도윤 선배 찾기', '5층 연구소 루멘바이오.', () => true, () => S.fl.doyun],
+  ['m', '마스터키 챙기기', '1층 사감실 열쇠 보관함. 선배 폰에 적혀 있었다.', () => S.fl.doyun, () => S.fl.key],
+  ['m', '생활관 나가기', '1층 로비 현관 셔터.', () => S.fl.key, () => S.fl.act1],
+  ['m', '정왕역까지 걸어가기', '길에 남은 화살표와 표지판을 따라간다.', () => S.fl.act1, () => S.fl.seenSt],
+  ['m', '기관사 열쇠 찾기', '대합실 역무원의 출입증으로 역무실에 들어간다.', () => S.fl.seenSt, () => S.inv.indexOf('trainkey') >= 0 || S.fl.power || S.fl.act2],
+  ['m', '발전기 돌리기', '주유소에서 경유 말통을 구해 역 기계실에 넣는다.', () => S.fl.seenSt, () => S.fl.power],
+  ['m', '선로 치우기', '승강장 선로를 막은 손수레.', () => S.fl.seenSt, () => S.fl.track],
+  ['m', '열차 출발', '떠나면 정왕동으로는 못 돌아온다.', () => S.fl.seenSt, () => S.fl.act2 || S.fl.left],
+  ['s', '가라앉히는 약 만들기', '검체 다섯 개와 손소독제 하나. 선배 실험 노트대로.', () => S.notes.lab, () => S.fl.cure],
+  ['s', '812호', '8층 냉장고 먹을 걸 812호가 다 들고 갔다고 한다. 문은 잠겨 있다.', () => S.notes.share, () => S.notes.h812],
+  ['s', '18층 사람들', '리셉션홀에서 헬기를 기다린다고 했다.', () => S.notes.board || S.notes.roof, () => S.seenF[18]],
+  ['s', '지하 식당 창고', '쌀이랑 김이 남아 있다. 대기소로 쓰던 곳이라 위험하다.', () => S.notes.mess || S.notes.board, () => S.seenF[0]],
+  ['s', '지구대 장비 보관함', '근무 일지에 열어 뒀다고 적혀 있다.', () => S.notes.pol, () => S.fl.gun],
+  ['s', '돌아오지 않은 드론', '역 광장 쪽에서 떨어졌다. 찍힌 게 남아 있을지도 모른다.', () => S.notes.drone, () => S.notes.sd],
+  ['s', '역무실에 메모 남기기', '어린이집 선생님이 못 만나면 역무실에 메모를 남겨 달라고 했다.', () => S.notes.r4, () => S.fl.memo],
+];
 function propsOf(cx, cy) {                              // 길가 소품: 가로등, 전봇대, 주차된 차. 길을 따라 24m마다 하나씩, 자리는 늘 같다
   const key = cx * 4096 + cy; let T = propCache.get(key); if (T) return T; T = []; propCache.set(key, T);
-  const x0 = cx * CELL, y0 = cy * CELL; query(IX.r, M.roads, x0, y0, x0 + CELL, y0 + CELL, tmpP);
+  const x0 = cx * CELL, y0 = cy * CELL; if (WAY) for (const q of WAY.signs) if (q.x >= x0 && q.x < x0 + CELL && q.y >= y0 && q.y < y0 + CELL) T.push(q); query(IX.r, M.roads, x0, y0, x0 + CELL, y0 + CELL, tmpP);
   for (const r of tmpP) { if (r.c < 1 || !(r.w > 3)) continue; const P = r.p; let acc = hash2(P.length, Math.round(P[0])) * 20;
     for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], ay = P[i + 1], bx = P[i + 2], by = P[i + 3], L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L;
       for (let d = 13 - acc % 13; d < L; d += 13) { const n = Math.round((acc + d) / 13), side = n & 1 ? 1 : -1, hv = hash2(n * 7 + P.length, Math.round(ax + ay)), kind = hv < 0.1 ? 2 : hv < 0.22 ? 1 : hv < 0.4 ? 3 : hv < 0.55 ? 4 : hv < 0.63 ? 5 : hv < 0.73 ? 6 : hv < 0.82 ? 7 : hv < 0.9 ? 8 : hv < 0.95 ? 10 : 11, off = kind === 3 ? Math.max(0.4, r.w / 2 - 1.2) : kind === 11 ? r.w * 0.15 : kind === 5 ? r.w / 2 - 0.4 : kind === 1 || kind === 2 || kind === 6 ? r.w / 2 + 0.8 : r.w / 2 + 1.6;
@@ -2069,6 +2217,7 @@ function propsOf(cx, cy) {                              // 길가 소품: 가로
 }
 function drawProp(e) {
   const x = e.x, y = e.y, lf = e.v * 10 % 1 < 0.5;
+  if (e.pr === 20) { const lx = Math.abs(e.ux) > Math.abs(e.uy); box(x - 0.07, y - 0.07, x + 0.07, y + 0.07, 0, 3.3, '#7d858b'); box(lx ? x - 0.06 : x - 0.95, lx ? y - 0.95 : y - 0.06, lx ? x + 0.06 : x + 0.95, lx ? y + 0.95 : y + 0.06, 2.45, 0.8, e.col); signQ.push(e); return; }   // 길 안내 표지판
   if (e.pr === 1) { box(x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0, 5.2, '#6f777d'); box(lf ? x - 1 : x - 0.08, y - 0.07, lf ? x + 0.08 : x + 1, y + 0.07, 5.2, 0.12, '#5d656b'); box(lf ? x - 1.05 : x + 0.6, y - 0.14, lf ? x - 0.6 : x + 1.05, y + 0.14, 5.02, 0.16, '#f1e7b8'); }
   else if (e.pr === 2) { box(x - 0.13, y - 0.13, x + 0.13, y + 0.13, 0, 8, '#8a7f72'); box(x - 0.26, y - 0.26, x + 0.26, y + 0.26, 5.6, 0.75, '#9aa0a2'); box(x - 1.1, y - 0.07, x + 1.1, y + 0.07, 7.3, 0.12, '#6b6258'); }
   else if (e.pr === 3) { const lx = Math.abs(e.ux) > Math.abs(e.uy), a = lx ? 2.15 : 0.9, b2 = lx ? 0.9 : 2.15, col = ['#e9eaec', '#2b2f35', '#8d9297', '#b5332a', '#3a5f8a', '#d9d6cf'][Math.floor(e.v * 60) % 6];
@@ -2099,9 +2248,10 @@ function drawPlaceMarks() {                             // 바깥 화면: 들어
   u.font = '600 10px Pretendard, sans-serif';
   for (const p of M.pois) { if (p.k !== 'bus' || Math.abs(p.x - pl.x) > 30 || Math.abs(p.y - pl.y) > 30) continue; const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < 40 || sx > W - 40 || sy < 80 || sy > H - 20) continue; const t = (p.n || '버스') + ' 정류장', tw = u.measureText(t).width + 10; u.fillStyle = '#3a5f8a'; u.fillRect(sx - 1, sy - 22, 2, 22); u.fillRect(Math.round(sx - tw / 2), Math.round(sy - 36), Math.round(tw), 15); u.fillStyle = '#fff'; u.fillText(t, sx, sy - 25); }
   u.font = '700 12px Pretendard, sans-serif';
-  for (const b of S.wd || []) { const sx = SX(b.x, b.y), sy = SY(b.x, b.y); u.fillStyle = '#3d5a80'; u.fillRect(sx - 7, sy - 12, 14, 12); u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(sx - 34, sy - 32, 68, 17); u.fillStyle = '#fff'; u.fillText(b.d ? '내려놓은 물건' : '떨어진 가방', sx, sy - 19); }
+  for (const b of S.wd || []) { const sx = SX(b.x, b.y), sy = SY(b.x, b.y); if (sx < -40 || sx > W + 40 || sy < 0 || sy > H + 20) continue; const t = b.n || (b.d ? '내려놓은 물건' : '떨어진 가방'), tw = Math.round(u.measureText(t).width / 2) + 7; u.fillStyle = b.d === 2 ? '#8a5a3c' : '#3d5a80'; u.fillRect(sx - 7, sy - 12, 14, 12); u.fillStyle = b.d === 2 ? '#5f3d28' : '#2c4463'; u.fillRect(sx - 3, sy - 15, 6, 3); u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(sx - tw, sy - 34, tw * 2, 17); u.fillStyle = '#fff'; u.fillText(t, sx, sy - 21); }
   for (const p of PLACES) { const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < -40 || sx > W + 40 || sy < 0 || sy > H) continue; const tw = u.measureText(p.n).width + 14; u.fillStyle = '#b5482f'; u.fillRect(sx - tw / 2, sy - 44, tw, 20); u.fillRect(sx - 1, sy - 24, 2, 20); u.fillStyle = '#fff'; u.fillText(p.n, sx, sy - 30); }
-  const st = PLACES[0]; if (!st || !S.fl.act1 || S.fl.act2) return; const sx = SX(st.x, st.y), sy = SY(st.x, st.y); if (sx > 60 && sx < W - 60 && sy > 60 && sy < H - 60) return;
+  const st = PLACES[0]; if (!st || !S.fl.act1 || S.fl.act2 || !OPT.arrow) return;   // 화면 화살표는 설정에서 켰을 때만
+  const sx = SX(st.x, st.y), sy = SY(st.x, st.y); if (sx > 60 && sx < W - 60 && sy > 60 && sy < H - 60) return;
   const a = Math.atan2(sy - H / 2, sx - W / 2), r = Math.min(W, H) / 2 - 46, cx = W / 2 + Math.cos(a) * r * (W / H) * 0.82, cy = H / 2 + Math.sin(a) * r, d = Math.hypot(st.x - pl.x, st.y - pl.y);
   u.save(); u.translate(cx, cy); u.rotate(a); u.fillStyle = '#b5482f'; u.beginPath(); u.moveTo(14, 0); u.lineTo(-8, -9); u.lineTo(-8, 9); u.fill(); u.restore();
   const t = '정왕역 ' + (d >= 1000 ? (d / 1000).toFixed(1) + 'km' : Math.round(d / 10) * 10 + 'm'), tw = u.measureText(t).width + 12; u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(cx - tw / 2, cy + 14, tw, 18); u.fillStyle = '#fff'; u.fillText(t, cx, cy + 27);
@@ -2125,7 +2275,7 @@ function goStairs(dir) {
 }
 function goalText() {
   if (S.fl.act2) return '신림 편은 준비 중';
-  if (S.fl.act1) { const I = k => S.inv.indexOf(k) >= 0; if (!S.fl.seenSt) return '정왕역으로 간다 (지도 확인)'; if (!I('trainkey')) return I('stationcard') ? '역무실에서 기관사 열쇠를 찾는다' : '대합실의 역무원에게서 출입증을 얻는다'; if (!S.fl.power) return I('diesel') ? '역 기계실 발전기에 경유를 넣는다' : '주유소에서 경유 말통을 구해 온다'; if (!S.fl.track) return '승강장에서 선로를 치운다'; return '열차를 출발시킨다'; }
+  if (S.fl.act1) { const I = k => S.inv.indexOf(k) >= 0; if (!S.fl.seenSt) return '정왕역까지 걸어간다'; if (!I('trainkey')) return I('stationcard') ? '역무실에서 기관사 열쇠를 찾는다' : '대합실의 역무원에게서 출입증을 얻는다'; if (!S.fl.power) return I('diesel') ? '역 기계실 발전기에 경유를 넣는다' : '주유소에서 경유 말통을 구해 온다'; if (!S.fl.track) return '승강장에서 선로를 치운다'; return '열차를 출발시킨다'; }
   if (S.inv.indexOf('masterkey') >= 0) return S.floor === 1 ? '로비 현관 셔터를 열고 나간다' : '1층 로비 현관으로 간다';
   if (!S.fl.doyun && S.floor >= 5 && S.floor <= 9) return S.floor === 5 ? '불 켜진 연구소에서 도윤 선배를 찾는다' : '5층 연구소로 도윤 선배를 찾으러 간다';
   if (S.floor === 7 && !S.fl.bar) return '계단을 막은 가구를 치운다';
@@ -2605,7 +2755,7 @@ async function runBot2(calm) {                          // 2막 점검: 실제 �
   let keep = true; setInterval(() => { if (keep) { S.hunger = S.thirst = S.fatigue = 100; S.inf = 0; if (S.hp > 0) S.hp = 100; } }, 500);   // 기능 점검이라 배고픔으로 쓰러지지 않게 둔다
   S.fl.act1 = 1; S.scene = 'world'; findSpawn(); S.wx = pl.x; S.wy = pl.y; camX = pl.x; camY = pl.y; await sleep(300);
   ok('장소 ' + PLACES.map(p => p.n + Math.round(Math.hypot(p.x - pl.x, p.y - pl.y)) + 'm').join(' '), PLACES.length === 5 && PLACES.every(p => !insideBuilding(p.x, p.y)));
-  ok('목표: 역으로', /정왕역으로/.test(goalText()));
+  ok('목표: 역으로', /정왕역까지/.test(goalText()));
   const x0 = pl.x, y0 = pl.y; jx = 0; jy = -1; pl.run = true; await sleep(2500); jx = jy = 0; ok('바깥 걷기 ' + Math.hypot(pl.x - x0, pl.y - y0).toFixed(1) + 'm', Math.hypot(pl.x - x0, pl.y - y0) > 4);
   for (let i = 0; i < 60; i++) worldTick(1.2); S.hp = 100; ok('바깥 감염자 ' + wz.length + '명', wz.length >= 3);
   if (wz.length) { const z = wz[0]; z.x = pl.x + 1; z.y = pl.y; await sleep(200); const tz = !!(aim && aim.z); const n0 = wz.length; if (tz) { aim.z.hp = 5; atkCd = 0; atkPress(); } await sleep(200); ok('바깥에서 감염자 쓰러뜨리기(버튼 ' + tz + ')', wz.length === n0 - 1); }
@@ -2635,9 +2785,9 @@ async function runBot2(calm) {                          // 2막 점검: 실제 �
   await goUse(o => o.k === 'stairs' && o.dir === -1, '계단'); await waitFor(() => S.floor === 'st1' && !fading, 5); clear(); ok('대합실로 내려와 계단 앞 도착 ' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1), S.floor === 'st1' && pl.y < 6);
   ok('역에서 나가기', await leave());
   keep = false; const inv0 = S.inv.filter(v => v !== 'phone').length; S.hp = 0; S.scene = 'world'; await waitFor(() => S.deaths === 1 && !fading, 6); await sleep(300); if ($('cc').style.display === 'block') $('ccgo').click(); await sleep(200);
-  ok('길에서 쓰러지면 가방이 길에 남는다(' + inv0 + '개)', S.wd && S.wd.length === 1 && S.wd[0].L.length === inv0 && S.floor === 9 && S.scene === 'in');
+  ok('길에서 쓰러지면 가방이 길에 남는다(' + inv0 + '개)', (S.wd || []).filter(q => !q.d).length === 1 && S.wd.filter(q => !q.d)[0].L.length === inv0 && S.floor === 9 && S.scene === 'in');
   S.floor = 1; buildFloor(); initZoms(); clear(); pl.x = camX = 17.5; pl.y = camY = 11.5; await sleep(200); await goUse(o => o.k === 'exit', '현관'); await waitFor(() => S.scene === 'world' && !fading, 5); ok('새 학생은 열쇠 없이도 현관으로 나간다 [pl' + pl.x.toFixed(1) + ',' + pl.y.toFixed(1) + ' f' + S.floor + ' ex' + IN.list.filter(o => o.k === 'exit').map(o => o.x + ',' + o.y).join(';') + ' tgt' + (target ? target.label : '-') + ' sheet' + sheetOpen + ' map' + mapOpen + ' fading' + fading + ' st' + started + ' cc' + $('cc').style.display + ' busy' + busy + ' hold' + !!hold + ' sc' + S.scene + ']', S.scene === 'world');
-  clear(); const b = S.wd[0]; pl.x = camX = b.x + 0.8; pl.y = camY = b.y; await sleep(250); const tb = !!(target && target.wd); if (tb) act(); await sleep(150); ok('떨어진 가방 줍기(버튼 ' + tb + ')', S.inv.indexOf('trainkey') >= 0);
+  clear(); const b = S.wd.filter(q => !q.d)[0]; pl.x = camX = b.x + 0.8; pl.y = camY = b.y; await sleep(250); const tb = !!(target && target.wd); if (tb) act(); await sleep(150); ok('떨어진 가방 줍기(버튼 ' + tb + ')', S.inv.indexOf('trainkey') >= 0);
   ok('끝', true);
 }
 async function runBot(calm) {

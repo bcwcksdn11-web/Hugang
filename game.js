@@ -581,7 +581,7 @@ function signHidden(s) {                                // 간판 앞을 다른 
   return false;
 }
 function drawSigns() {                                  // 간판 글자: 벽이 기운 만큼 글자도 기울여 판 위에 쓴다
-  if (!SGQ.length) return; const ta = S.fl.nopower ? 1 - SKY.dark * 0.85 : 1 - SKY.dark * 0.15; u.globalAlpha = ta; const psx = SX(pl.x, pl.y), psy = SY(pl.x, pl.y), pd = pl.x + pl.y, tb0 = u.textBaseline; u.textAlign = 'center'; u.textBaseline = 'middle';
+  if (!SGQ.length) return; const ta = PWH ? 1 - SKY.dark * 0.15 : 1 - SKY.dark * 0.85; u.globalAlpha = ta; const psx = SX(pl.x, pl.y), psy = SY(pl.x, pl.y), pd = pl.x + pl.y, tb0 = u.textBaseline; u.textAlign = 'center'; u.textBaseline = 'middle';
   for (const s of SGQ) {
     let ex = s.ex, ey = s.ey, ox = s.ax + ex * s.x0, oy = s.ay + ey * s.x0; const L = Math.hypot(ex, ey), wpx = s.sw * L, hpx = s.hh / 8 * HK * Z; if (s.v ? wpx < 9 || hpx < 30 : wpx < 30 || hpx < 9) continue;
     if (ex < 0) { ox += ex * s.sw; oy += ey * s.sw; ex = -ex; ey = -ey; }
@@ -609,7 +609,7 @@ function drawBuilding(b) {
     g.strokeStyle = 'rgba(20,24,30,.6)'; g.lineWidth = LW; g.stroke(); g.globalAlpha = 1; return;
   }
   if (b.vol && !flat) { drawVols(b.vol, 0); g.globalAlpha = 1; return; }
-  if (lampsOn() && !b.closed && (b.zc || b.shops || b.k === 'apt' || b.k === 'univ')) { let n = 0; for (let q = b.walls.length - 1; q >= 0 && n < 2; q--) { const w = b.walls[q]; if (w.len < 8) continue; n++; const ax = P[2 * w.i], ay = P[2 * w.i + 1], dx = P[2 * w.j] - ax, dy = P[2 * w.j + 1] - ay; lit(ax + dx / 2 + dy / w.len * 2.5, ay + dy / 2 - dx / w.len * 2.5, clamp(w.len * 0.5, 5, 10), '255,232,196', b.zc || b.shops ? 0.6 : 0.35); } }   // 전기가 들어오는 밤: 가게 앞이 환하다
+  if (SKY.dark > 0.4 && !b.closed && (b.zc || b.shops || b.k === 'apt' || b.k === 'univ') && powerAt(b.cx, b.cy)) { let n = 0; for (let q = b.walls.length - 1; q >= 0 && n < 2; q--) { const w = b.walls[q]; if (w.len < 8) continue; n++; const ax = P[2 * w.i], ay = P[2 * w.i + 1], dx = P[2 * w.j] - ax, dy = P[2 * w.j + 1] - ay; lit(ax + dx / 2 + dy / w.len * 2.5, ay + dy / 2 - dx / w.len * 2.5, clamp(w.len * 0.5, 5, 10), '255,232,196', b.zc || b.shops ? 0.6 : 0.35); } }   // 전기가 들어오는 밤: 가게 앞이 환하다
   drawPrism(P, hz, b.walls, 1, b);
   roofPath(P, hz); g.fillStyle = b.roof; g.fill();
   if (Z >= 10) { g.save(); g.clip(); g.strokeStyle = 'rgba(255,255,255,.34)'; g.lineWidth = Math.max(2, Z * 0.7); g.stroke(); g.restore(); }
@@ -641,6 +641,7 @@ const CZ = { pants: hex('#3a3d42'), shoe: hex('#8f8a80'), jacket: hex('#5d6658')
 let PACK = [0.075, 0.2];
 const PACKV = { backpack: [0.11, 0.22], hikepack: [0.14, 0.27], carrier: [0.1, 0.2] };
 const WVIS = {
+  katana: ['long', '#dfe6ea', '#dfe6ea'], chainsaw: ['short', '#e0662a', '#8d949b'], bokken: ['long', '#c79a5a'], sickle: ['short', '#a8845a', '#9aa0a6'], pickaxe: ['long', '#a8845a', '#70777e'], cleaver: ['short', '#cfd4d8', '#cfd4d8'], lumber: ['long', '#b8946a'], nailbat: ['long', '#c79a5a', '#70777e'], spear: ['long', '#9aa0a6', '#dfe6ea'], bow: ['gun', '#6b4a35'],
   bat: ['long', '#b4bbc2', '#b4bbc2'], pipe: ['long', '#9aa3ab'], crowbar: ['long', '#39424d', '#39424d'], shovel: ['long', '#a8845a', '#8d949b'], cue: ['long', '#c9a574'], golfclub: ['long', '#aab1b8', '#5b6169'], axe: ['long', '#a8845a', '#b5482f'], umbrella: ['long', '#2c3a5c'], guitar: ['long', '#7a5230', '#c9995c'], stand: ['long', '#d8d5cc', '#d8d5cc'],
   hammer: ['short', '#a8845a', '#70777e'], baton: ['short', '#2b2f36'], wrench: ['short', '#9aa3ab', '#9aa3ab'], pan: ['short', '#2b2f36', '#2b2f36'], knife: ['short', '#cfd4d8'], scissors: ['short', '#cfd4d8'], cutter: ['short', '#e0b93c'], driver: ['short', '#d0552f'], dumbbell: ['short', '#3a3f46', '#3a3f46'], ext: ['short', '#b5362b', '#b5362b'],
   pistol: ['gun', '#2b2f36'], nailgun: ['gun', '#d9a520'], slingshot: ['gun', '#8a6a44'], baseball: ['ball', '#f1efe9'],
@@ -850,7 +851,7 @@ function occluder(e, list) {
 function draw(t) { if (S.scene === 'in' && IN.t) drawIn(); else drawWorld(t); }
 function drawWorld(t) {
   Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
-  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++; skyNow(); LQ.length = LE.length = 0;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
+  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++; skyNow(); LQ.length = LE.length = 0; PWH = powerHere();   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
   aimCam();
   screen(); g.fillStyle = '#d3d6cf'; g.fillRect(-4, -4, W + 8, H + 8); SGQ.length = 0;
   /* 보이는 범위(격자 좌표) */
@@ -909,13 +910,14 @@ function drawWorld(t) {
     for (const tr of treesOf(cx, cy)) { const sx = SX(tr.x, tr.y), sy = SY(tr.x, tr.y); if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 160) ents.push(tr); }
     if (Z >= 6) for (const tr of propsOf(cx, cy)) { const sx = SX(tr.x, tr.y), sy = SY(tr.x, tr.y); if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 160) ents.push(tr); }
   }
+  if (S.dev) for (const d of S.dev) { if (d.f !== 'w') continue; const sx = SX(d.x, d.y), sy = SY(d.x, d.y); if (sx < -60 || sx > W + 60 || sy < -20 || sy > H + 60) continue; let e = DEVE.get(d); if (!e) { e = { pr: 0, x: 0, y: 0, v: 0.5, r: 1, dev: d }; DEVE.set(d, e); } e.pr = d.k === 'gen' ? 45 : 46; e.x = d.x; e.y = d.y; ents.push(e); }
   g.fillStyle = 'rgba(26,34,46,.18)'; g.beginPath();
   for (const tr of ents) { if (tr.pr) continue; g.moveTo(tr.x + tr.r * 1.5, tr.y + 0.5); g.ellipse(tr.x + tr.r * 0.5, tr.y + 0.3, tr.r * 1.1, tr.r * 0.8, 0, 0, 7); }
   g.fill();
   screen();
   /* 깊이 순서: 건물은 중심 깊이, 사람과 나무는 자기를 가리는 첫 건물 바로 앞에 */
   for (const v of VMOV) { if (v === RIDE) continue; const sx = SX(v.x, v.y), sy = SY(v.x, v.y); if (sx > -80 && sx < W + 80 && sy > -40 && sy < H + 160) ents.push(v); }
-  if (LURE && !LURE.v) bangs.push([LURE.x, LURE.y]);
+  if (LURE && !LURE.v && !LURE.q) bangs.push([LURE.x, LURE.y]);
   ents.push(pl); for (const z of wz) ents.push(z);
   for (const e of ents) e.slot = occluder(e, vB);
   const fadeSet = pl.slot >= 0 ? vB[pl.slot] : null;
@@ -999,7 +1001,7 @@ let gameMin = 8 * 60 + 40, gameDay = 0, hudT = 0;
 const DAYS = ['화', '수', '목', '금', '토', '일', '월'];
 function hud(dt) {
   const dm = dt * 1440 / 2700; gameMin += dm; if (gameMin >= 1440) { gameMin -= 1440; gameDay++; }   // 하루 = 현실 45분
-  if (started) { needs(dm); lightTick(dm); }
+  if (started) { needs(dm); lightTick(dm); devTick(dm); genNoise(dt); }
   hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); vitals(); if (started) { syncEq(); syncBag(); syncWear(); wayTick(); } if (statOpen()) renderStat(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
   const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
   $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
@@ -1113,16 +1115,30 @@ multitap|멀티탭|도구|0.4|전기가 살아 있는 동안은 쓸모가 있다
 lighter|라이터|도구|0.02|반입 금지 품목이었다. 불을 붙인다.
 flash|손전등|도구|0.2|건전지가 들어 있다.
 battery|건전지|도구|0.1|손전등과 라디오에 쓴다.
+candle|양초|도구|0.1|라이터로 불을 붙여서 내려놓는다. 여섯 시간쯤 탄다.
+katana|진검|무기|1.1|교수 연구실 진열장에 있던 칼. 날이 서 있다. 가볍고 빠르고 잘 안 무뎌진다.
+bow|컴파운드 보우|무기|1.6|양궁부 대회용 활. 소리가 거의 안 난다. 화살이 있어야 한다.
+arrow|화살|무기|0.05|컴파운드 보우에 건다.
+chainsaw|엔진톱|무기|4.5|조경용. 뭐든 썰지만 동네가 다 듣는다.
+bokken|목검|무기|0.6|검도부가 쓰던 것. 손에 잘 붙는다.
+sickle|낫|무기|0.4|풀 베던 것. 날이 휘어 있어서 걸어 당긴다.
+pickaxe|곡괭이|무기|2.4|무겁고 느리다. 맞으면 끝이다.
+cleaver|중식도|무기|0.5|중국집 주방에서 쓰던 칼. 넓적하고 무겁다.
+lumber|각목|무기|0.8|공사장에서 굴러다니던 것. 몇 번 치면 부러진다.
+nailbat|못 박은 배트|무기|1.0|배트에 못을 박았다. 보기만 해도 아프다.
+spear|대걸레 창|무기|0.9|대걸레 자루에 칼을 청테이프로 감았다. 한 발 멀리서 찌른다.
+profkey|진열장 열쇠|도구|0.02|꼬리표에 "E동 4층"이라고 적혀 있다.
+pgen|이동식 발전기|도구|14.0|휘발유로 돈다. 내려놓고 켜면 둘레 25미터에 전기가 들어온다. 시끄럽다.
 powerbank|보조배터리|도구|0.25|폰을 두 번쯤 충전할 수 있다.
-cable|충전 케이블|도구|0.04|묶는 데도 쓸 수 있다.
-tape|박스테이프|도구|0.2|붙이고 감고 막는다.
+cable|충전 케이블|도구|0.04|전기가 들어오는 곳에서 비상조명등을 다시 채운다.
+tape|박스테이프|도구|0.2|손에 든 무기에 감으면 내구가 조금 돌아온다.
 ducttape|청테이프|도구|0.25|박스테이프보다 질기다.
 ties|케이블타이|도구|0.05|한번 조이면 풀리지 않는다.
-rope|빨랫줄|도구|0.15|묶거나 내려보내는 데 쓴다.
+rope|빨랫줄|도구|0.15|짐을 묶어서 메면 2kg을 더 든다.
 hanger|옷걸이|도구|0.05|펴면 철사가 된다.
-opener|캔따개|도구|0.05|따개 없는 통조림을 연다.
-chopsticks|나무젓가락|도구|0.01|불쏘시개로도 쓴다.
-papercup|종이컵 한 줄|도구|0.1|물을 나눠 마실 수 있다.
+opener|캔따개|도구|0.05|가방에 있으면 통조림을 깔끔하게 따서 더 든든하게 먹는다.
+chopsticks|나무젓가락|도구|0.01|가방에 있으면 라면과 도시락을 제대로 먹는다.
+papercup|종이컵 한 줄|도구|0.1|따라 마시면 덜 흘린다. 가방에 있으면 마실 것이 조금 더 찬다.
 kettle|전기포트|도구|0.9|반입 금지 품목이었다. 전기가 있으면 물을 끓인다.
 burner|휴대용 버너|도구|0.9|반입 금지 품목이었다. 부탄가스가 필요하다.
 butane|부탄가스|도구|0.3|버너에 끼운다. 불 가까이 두지 말 것.
@@ -1131,11 +1147,11 @@ ext|소화기|도구|3.3|불을 끄고, 뿌려서 시야를 가리고, 휘두를
 elight|휴대용 비상조명등|도구|0.4|뽑으면 켜진다. 숙소마다 벽에 달려 있다.
 umbrella|장우산|도구|0.4|비를 막고, 급하면 밀어낼 수 있다.
 basket|빨래바구니|도구|0.5|많이 담을 수 있지만 두 손이 묶인다.
-detergent|세탁 세제|도구|1.0|옷의 피를 뺀다.
-bleach|락스|도구|1.1|소독에 쓴다. 다른 세제와 섞으면 안 된다.
+detergent|세탁 세제|도구|1.0|바닥에 쏟으면 가까이 온 감염자가 미끄러진다.
+bleach|락스|도구|1.1|뿌리면 냄새가 독해서 쫓아오던 감염자가 십 초쯤 방향을 잃는다. 그 사이에 빠져나간다.
 towel|수건|도구|0.2|닦고, 감고, 찢어서 붕대로 쓴다.
 blanket|이불|도구|1.8|밤에는 이것 없이 못 버틴다.
-box|골판지 상자|도구|0.3|창문을 가리거나 물건을 담는다.
+box|골판지 상자|도구|0.3|뜯어서 불을 붙이면 잠깐 밝다. 라이터가 있어야 한다.
 broom|빗자루|도구|0.5|자루가 길다.
 mop|대걸레|도구|0.8|자루가 길고 단단하다.
 bat|야구방망이|무기|0.9|이 층에서 제일 믿을 만한 물건이다.
@@ -1174,8 +1190,8 @@ usb|USB 메모리|전자|0.01|누군가의 과제가 들어 있다.
 idcard|학생증|잡화|0.01|도서관과 실습실 출입에 썼다.
 cardkey|카드키 (912호)|잡화|0.01|우리 방 문을 연다.
 coins|동전 지갑|잡화|0.1|자판기와 코인 세탁기에 쓴다.
-pen|필기구|잡화|0.03|적을 일이 생긴다.
-postit|포스트잇|잡화|0.03|문에 메모를 남길 수 있다.
+pen|필기구|잡화|0.03|밑줄 치면서 읽으면 책이 절반 시간에 읽힌다.
+postit|포스트잇|잡화|0.03|지금 있는 곳을 폰 지도에 표시해 둔다.
 mirror|손거울|잡화|0.1|모퉁이 너머를 볼 수 있다.
 cigar|담배|잡화|0.02|반입 금지 품목이었다. 누군가에겐 값진 물건이다.
 boardgame|보드게임|잡화|0.8|버티는 날이 길어지면 필요해진다.
@@ -1218,13 +1234,13 @@ mapbook|시흥시 안내 지도|책|0.1|주민센터에서 나눠 주던 접이�
 tirepump|자전거 펌프|도구|0.6|바람 빠진 자전거를 다시 탈 수 있게 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
 
 /* 장소와 가구에 따라 나오는 물건이 다르다. [최소, 최대] 번 뽑고, 숫자는 뽑힐 비중 */
-const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel', 'jerry0', 'handpump', 'hose'] };
+const FIXED = { katana: ['katana'], bow: ['bow', 'arrow', 'arrow', 'arrow'], chainsaw: ['chainsaw', 'gloves'], gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel', 'jerry0', 'handpump', 'hose'] };
 const LOOT = {
   'car:trunk': [1, 4, 'water5:6 water2:3 umbrella:6 blanket:3 box:4 shopbag:4 snack:3 tape:2 golfclub:2 rope:2 flash:3 wipes:4 towel:3 jerry0:3 hose:2 carkit:3 sneakers:2 hikepack:1 cancoffee:3 mapbook:1 radio:1 bat:1'],
   'car:glove': [1, 3, 'wipes:6 mask:6 cancoffee:3 coins:5 cigar:3 lighter:4 pen:4 cable:5 powerbank:1 snack:3 sanitizer:4 flash:2 painkiller:2 mapbook:2 earbuds:1'],
   'taxi:trunk': [1, 3, 'umbrella:5 water5:5 cancoffee:6 wipes:4 carkit:4 jerry0:3 hose:3 towel:3 blanket:2 coins:4'],
   'taxi:glove': [2, 3, 'coins:10 cigar:5 lighter:4 cancoffee:5 cable:5 mask:5 painkiller:2 radio:2 mapbook:2'],
-  'truck:trunk': [2, 5, 'box:8 rope:6 ties:5 ducttape:5 gloves:6 jerry0:5 hose:4 carkit:4 wrench:3 hammer:3 crowbar:2 shovel:3 water2:4 cupramen:3 pipe:2 handpump:1'],
+  'truck:trunk': [2, 5, 'pgen:1 box:8 rope:6 ties:5 ducttape:5 gloves:6 jerry0:5 hose:4 carkit:4 wrench:3 hammer:3 crowbar:2 shovel:3 water2:4 cupramen:3 pipe:2 handpump:1'],
   'truck:glove': [1, 3, 'gloves:6 cigar:5 lighter:5 cancoffee:6 coins:5 mask:4 driver:3 tape:3 pen:3'],
   'van:trunk': [2, 5, 'box:6 water2:5 blanket:4 shopbag:4 umbrella:3 snack:5 jelly:4 wipes:4 towel:3 jerry0:2 backpack:2 rope:2'],
   'kid:trunk': [2, 4, 'jelly:8 snack:7 milk:5 wipes:6 band:5 towel:4 blanket:4 water5:5 thermo:2 backpack:3 umbrella:3'],
@@ -1233,7 +1249,7 @@ const LOOT = {
   'amb:trunk': [3, 6, 'bandage:9 betadine:7 band:7 painkiller:6 mask:6 sanitizer:6 gloves:4 thermo:4 ointment:5 blanket:4 water5:4 coldmed:3 bookaid:1'],
   'moto:trunk': [1, 3, 'dosirak:6 kimbap:5 chicken:4 cola:6 water5:4 chopsticks:5 wipes:3 helmet:4 gloves:3 powerbank:2 cable:3'],
   'bus:trunk': [2, 5, 'umbrella:6 backpack:3 shopbag:5 water5:5 snack:5 mask:6 earbuds:3 novel:3 coins:4 wipes:4 cancoffee:3 powerbank:1 crossbag:2 ecobag:3'],
-  'cvs:counter': [2, 5, 'firecracker:2 cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
+  'cvs:counter': [2, 5, 'candle:2 firecracker:2 cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
   'cvs:fridge': [3, 6, 'water5:8 water2:4 cola:5 ion:5 cancoffee:6 edrink:4 milk:3 beer:3 kimbap:4 dosirak:3'],
   'cafe:counter': [1, 3, 'bread:6 coffeemix:4 cancoffee:4 milk:4 papercup:4 jelly:2 choco:3'],
   'cafe:fridge': [1, 3, 'milk:6 water5:4 cola:3 apple:2 gyul:2'],
@@ -1243,11 +1259,11 @@ const LOOT = {
   'health:desk': [1, 3, 'pen:3 note:3 mask:5 sanitizer:4 band:3 painkiller:2'],
   'lobby:counter': [1, 2, 'pen:4 note:3 mask:5 sanitizer:5 coins:2 elight:2 battery:2'],
   'bank:counter': [0, 2, 'pen:5 coins:5 note:3 mask:3'],
-  'gym:lshelf': [1, 3, 'dumbbell:5 protein:5 ion:5 water5:5 ebar:4 band:3 ointment:3 slippers:2 sneakers:2'],
+  'gym:lshelf': [1, 3, 'bokken:2 dumbbell:5 protein:5 ion:5 water5:5 ebar:4 band:3 ointment:3 slippers:2 sneakers:2'],
   'gx:lshelf': [0, 2, 'water5:4 ion:3 band:3 slippers:2 ointment:2'],
   'pp:lshelf': [0, 2, 'water5:4 ion:3 coins:3 snack:2'],
   'golf:lshelf': [1, 2, 'golfclub:8 water5:3 ion:3 cancoffee:2 coins:3'],
-  'kara:counter': [1, 3, 'coins:6 cola:4 snack:4 beer:3 cancoffee:3 lighter:2 battery:3 earplug:2'],
+  'kara:counter': [1, 3, 'candle:2 coins:6 cola:4 snack:4 beer:3 cancoffee:3 lighter:2 battery:3 earplug:2'],
   'lab:desk': [1, 4, 'laptop:2 cable:5 usb:4 powerbank:3 battery:4 multitap:3 calc:2 pen:3 note:3 coffeemix:4 cupramen:3 tape:3 cutter:3 scissors:2 earbuds:2 stand:2 edrink:3'],
   'lab:lshelf': [1, 3, 'wrench:5 tape:5 cutter:4 battery:5 multitap:3 cable:4 elight:3 box:3 butane:2 burner:1 scissors:2'],
   'startup:desk': [1, 3, 'laptop:2 cable:4 usb:4 powerbank:3 postit:4 pen:3 note:3 coffeemix:3 snack:3 edrink:3'],
@@ -1257,33 +1273,33 @@ const LOOT = {
   'admin:desk': [2, 4, 'pen:4 note:4 postit:3 tape:2 scissors:3 painkiller:3 band:3 coldmed:2 coffeemix:3 battery:3 cable:2 lighter:1 mask:4 sanitizer:3'],
   'admin:closet': [0, 2, 'note:5 pen:4 tape:3 box:3 battery:2'],
   'rest:counter': [1, 3, 'papercup:5 chopsticks:6 water5:4 gim:3 kimchi:3 wipes:3'],
-  'kitchen:counter': [2, 4, 'knife:4 pan:4 rice:5 ramen:4 gim:3 gochu:3 kimchi:3 egg:3 tuna:3 ham:3 opener:2 lighter:2 butane:2 burner:2 papercup:2 chopsticks:3'],
+  'kitchen:counter': [2, 4, 'cleaver:2 knife:4 pan:4 rice:5 ramen:4 gim:3 gochu:3 kimchi:3 egg:3 tuna:3 ham:3 opener:2 lighter:2 butane:2 burner:2 papercup:2 chopsticks:3'],
   'kitchen:fridge': [2, 5, 'kimchi:4 egg:4 chicken:4 mandu:4 milk:3 water2:4 cola:3 apple:2'],
   'recep:counter': [1, 3, 'water5:5 papercup:4 snack:4 bread:3 cancoffee:3 wipes:2'], 'recep:closet': [1, 3, 'elight:3 battery:4 tape:3 box:3 multitap:2 mask:3'],
   'vip:fridge': [2, 4, 'water5:5 beer:4 cola:3 ion:3 soju:1 jelly:2'], 'vip:closet': [0, 2, 'slippers:3 wipes:3 mirror:2 novel:2'],
   'pantry:counter': [1, 3, 'coffeemix:6 papercup:5 cupramen:3 snack:3 gim:2'], 'pantry:fridge': [1, 3, 'water5:5 milk:3 cola:3 kimchi:2'],
   'mess:counter': [2, 4, 'rice:6 gim:5 kimchi:5 chopsticks:5 papercup:4 water2:3 tuna:3'], 'mess:table': [0, 1, 'papercup:4 chopsticks:4 mask:3 wipes:2'],
   'foodc:counter': [2, 4, 'ramen:6 rice:5 mandu:4 egg:3 ham:3 gochu:3 pan:2 knife:2 opener:2 butane:2 burner:1 cola:3'], 'foodc:fridge': [2, 5, 'mandu:5 chicken:4 egg:4 kimchi:3 milk:3 cola:4 water2:3'],
-  '*:tvst': [0, 2, 'cable:4 battery:4 earbuds:2 powerbank:2 lighter:2 tape:2 scissors:2 note:2'], '*:table': [0, 2, 'cupramen:3 snack:3 cancoffee:3 lighter:2 wipes:2 pen:2'],
+  '*:tvst': [0, 2, 'candle:2 cable:4 battery:4 earbuds:2 powerbank:2 lighter:2 tape:2 scissors:2 note:2'], '*:table': [0, 2, 'candle:2 cupramen:3 snack:3 cancoffee:3 lighter:2 wipes:2 pen:2'],
   '*:sink': [1, 3, 'knife:3 pan:3 ramen:5 rice:4 tuna:3 gim:3 coffeemix:3 wipes:3 lighter:2 scissors:2 butane:2'], '*:stove': [0, 2, 'pan:4 butane:4 burner:2 lighter:3'],
   '*:gond': [1, 4, 'snack:6 choco:4 ramen:5 cupramen:5 tuna:3 wipes:3 battery:3 tape:2'], '*:register': [0, 2, 'coins:6 pen:3 lighter:3 mask:3 cutter:2 tape:2'],
   '*:showcase': [0, 2, 'bread:5 choco:3 jelly:3'], '*:pcdesk': [0, 2, 'earbuds:4 cable:4 cancoffee:3 cupramen:3 snack:3 powerbank:2 lighter:2'],
   '*:schooldesk': [0, 1, 'pen:5 note:5 scissors:2 snack:2 cutter:2 baseball:1'], '*:locker': [0, 2, 'hoodie:3 towel:3 sneakers:2 snack:3 water5:3 band:2 umbrella:2 bat:1 baseball:1'],
-  '*:machine': [0, 2, 'wrench:4 hammer:3 pipe:3 tape:3 cutter:3'], '*:pallet': [0, 2, 'box:5 tape:4 water5:3 pipe:2 cupramen:2'], '*:rack': [1, 3, 'box:5 tape:4 pipe:3 battery:3 butane:2 multitap:2 water5:3'],
+  '*:machine': [0, 2, 'wrench:4 hammer:3 pipe:3 tape:3 cutter:3'], '*:pallet': [0, 2, 'lumber:3 box:5 tape:4 water5:3 pipe:2 cupramen:2'], '*:rack': [1, 3, 'pgen:1 box:5 tape:4 pipe:3 battery:3 butane:2 multitap:2 water5:3'],
   '*:bench': [1, 3, 'hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
   '*:mirror': [0, 2, 'scissors:5 towel:4 wipes:3'], '*:pool': [0, 1, 'cue:5 coins:3 lighter:2 cigar:2'], '*:mail': [0, 1, 'note:3 pen:1'], '*:freezer': [0, 2, 'jelly:3 milk:2 water5:2'],
-  'hw:gond': [2, 4, 'hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3 jerry0:5 hose:5 handpump:2 carkit:3 tirepump:3'], 'hw:rack': [1, 3, 'pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
-  'sport:gond': [1, 3, 'tirepump:4 helmet:3 bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
+  'hw:gond': [2, 4, 'sickle:3 pickaxe:2 lumber:4 candle:2 pgen:1 hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3 jerry0:5 hose:5 handpump:2 carkit:3 tirepump:3'], 'hw:rack': [1, 3, 'lumber:4 pickaxe:2 sickle:2 pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
+  'sport:gond': [1, 3, 'bokken:3 tirepump:4 helmet:3 bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bokken:2 bat:4 baseball:4 sneakers:3'],
   'stat:gond': [1, 3, 'slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
-  'cvs:gond': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
+  'cvs:gond': [2, 5, 'candle:2 cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
   'pharm:gond': [2, 4, 'painkiller:5 coldmed:5 band:5 mask:6 sanitizer:5 vitamin:4 ointment:3'], 'bakery:showcase': [2, 4, 'bread:8 choco:2 jelly:2'], 'cafe2:showcase': [1, 3, 'bread:5 choco:3 cancoffee:3'], 'cafe2:sink': [1, 2, 'coffeemix:5 milk:3 water5:3'],
-  'eat:sink': [1, 3, 'knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
+  'eat:sink': [1, 3, 'cleaver:3 knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
   'factory:machine': [0, 2, 'wrench:5 hammer:4 pipe:4 crowbar:2 tape:3'], 'labu:bench': [1, 3, 'wrench:4 hammer:3 nails:3 nailgun:1 cutter:4 tape:4 cable:3 battery:3'],
-  'daiso:gond': [2, 5, 'firecracker:3 radio:2 tirepump:2 tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
+  'daiso:gond': [2, 5, 'candle:5 firecracker:3 radio:2 tirepump:2 tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
   'cosme:gond': [1, 4, 'mask:6 sanitizer:6 wipes:6 vitamin:4 band:4 towel:2 painkiller:1'], 'elec:showcase': [1, 3, 'powerbank:5 earbuds:4 cable:5 battery:5 multitap:3 elight:3'],
-  'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
+  'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'pgen:2 candle:2 ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'pgen:2 wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
   'ffood:fridge': [1, 3, 'cola:6 water5:3 ham:3 bread:4 milk:2'], 'cinema:showcase': [1, 3, 'snack:6 cola:4 choco:3 jelly:3'], 'hroom:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'], 'hotel:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'],
-  'soffice:desk': [1, 3, 'pen:4 note:4 coffeemix:4 elight:3 battery:3 mask:3 cancoffee:2'], 'mech:lshelf': [1, 3, 'wrench:5 tape:4 battery:4 elight:3 cable:3 box:2'],
+  'soffice:desk': [1, 3, 'pen:4 note:4 coffeemix:4 elight:3 battery:3 mask:3 cancoffee:2'], 'mech:lshelf': [1, 3, 'lumber:2 wrench:5 tape:4 battery:4 elight:3 cable:3 box:2'],
   'mart:counter': [2, 4, 'ramen:8 cupramen:6 rice:6 tuna:6 ham:5 gim:5 snack:6 choco:4 bread:3 jelly:3 wipes:3 coffeemix:3'], 'mart:fridge': [2, 5, 'water5:8 water2:5 ion:5 cola:5 milk:3 beer:4 cancoffee:4'], 'mart:lshelf': [2, 4, 'butane:5 burner:3 battery:5 lighter:4 tape:4 towel:3 ecobag:3 multitap:2 scissors:2 box:3'],
   'pharm:closet': [3, 6, 'painkiller:6 coldmed:5 band:6 ointment:5 mask:6 sanitizer:5 vitamin:3 wipes:3'], 'pharm:counter': [1, 3, 'vitamin:4 band:4 mask:4 sanitizer:4 pen:2'],
   'gasr:counter': [2, 4, 'cancoffee:6 snack:5 choco:4 lighter:4 cigar:3 water5:5 ebar:3 battery:3'], 'gasr:lshelf': [1, 3, 'wrench:5 tape:4 butane:4 burner:2 box:3 multitap:2 elight:3'], 'gasr:fridge': [2, 4, 'water5:6 cancoffee:5 ion:4 cola:4 edrink:3'],
@@ -1323,7 +1339,7 @@ const SAVE = 'hugang-save-v1', CARRY = 15;
 const has = t => !!(S.ch && S.ch.tr && S.ch.tr.indexOf(t) >= 0);
 const BAGS = { shopbag: 2, ecobag: 4, crossbag: 5, backpack: 10, hikepack: 16, carrier: 20 };   // 메면 더 들 수 있는 무게(kg). 한 번에 하나만 멘다
 const bagOf = () => (S.bag && S.inv.indexOf(S.bag) >= 0 ? S.bag : null);
-const carry = () => CARRY + (bagOf() ? BAGS[bagOf()] : 0) + (has('gym') ? 5 : 0) - (has('weak') ? 3 : 0);
+const carry = () => CARRY + (S.fl.tied ? 2 : 0) + (bagOf() ? BAGS[bagOf()] : 0) + (has('gym') ? 5 : 0) - (has('weak') ? 3 : 0);
 function save() { S.x = pl.x; S.y = pl.y; S.min = gameMin; S.day = gameDay; try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) { /* 저장소를 못 쓰는 환경이면 이번 접속 동안만 유지 */ } }
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (d && d.seed) return d; } catch (e) { } return null; }
 /* 옷: [입는 자리, 방어, 한마디, 몸 색]. 입은 옷은 무게로 치지 않는다 */
@@ -1366,6 +1382,7 @@ function lootOf(o) {
     }
   }
   L = L.flatMap(id => BUNDLE[id] ? Array(BUNDLE[id]).fill(id) : [id]);   // 탄은 한 묶음씩
+  if (o.extra) L.push(...o.extra); if (o.fix === 'katana') S.fl.lg1 = 1; else if (o.fix === 'bow') S.fl.lg2 = 1; else if (o.fix === 'chainsaw') S.fl.lg3 = 1;
   if (o.note) L.push('n:' + o.note);                    // 이 자리에 놓인 기록
   return S.conts[o.id] = L;
 }
@@ -1615,9 +1632,9 @@ function skyNow() {
   const d = clamp((m - 415) / 695, 0, 1), ang = (105 - 120 * d) * Math.PI / 180, L = 0.35 + 1.1 * Math.pow(Math.abs(2 * d - 1), 1.5); SKY.sx = Math.cos(ang) * L; SKY.sy = Math.sin(ang) * L;   // 그림자: 아침엔 길게 한쪽으로, 한낮엔 짧게, 저녁엔 반대쪽으로
   SKY.ph = m < 300 || m >= 1260 ? '밤' : m < 395 ? '새벽' : m < 500 ? '아침' : m < 1040 ? '낮' : m < 1160 ? '해 질 녘' : '저녁';
 }
-const LQ = [], LE = []; let LMC = null, LMX = null, PLL = 1, SEEK = 1;
+const LQ = [], LE = []; let LMC = null, LMX = null, PLL = 1, SEEK = 1, PWH = true, scentEnd = 0;   // PWH: 지금 있는 곳에 전기가 들어오나(매 장 한 번 본다)
 const lit = (x, y, r, c, k, a, hf) => LQ.push([x, y, r, c, k, a === undefined ? null : a, hf || 0]);   // 빛 하나: 자리, 반지름(m), 색, 세기, (부채꼴이면) 방향과 반각
-const powerOn = () => !S.fl.nopower, lampsOn = () => SKY.dark > 0.4 && !S.fl.nopower;
+const lampAt = (x, y) => SKY.dark > 0.4 && powerAt(x, y);
 function lightAt(x, y) { let v = 0; for (const L of LQ) { if (L[5] !== null) continue; const d = Math.hypot(L[0] - x, L[1] - y); if (d < L[2]) v += L[4] * (1 - d / L[2]); } return v; }
 function ownLights() {                                 // 내가 든 불, 탄 것의 전조등, 어둠에 익은 눈
   const px = pl.x, py = pl.y, a = pl.dir * Math.PI / 4;
@@ -1629,7 +1646,8 @@ function ownLights() {                                 // 내가 든 불, 탄 �
 }
 function lmApply(indoor) {
   let r = SKY.r, g2 = SKY.g, b2 = SKY.b;
-  if (indoor) { if (!S.fl.nopower) { LQ.length = LE.length = 0; PLL = 1; SEEK = 1; return; } const k = 0.42 + 0.4 * (1 - SKY.dark); r *= k; g2 *= k; b2 *= k; }   // 정전된 실내: 낮에도 어둑하고 밤에는 바깥보다 캄캄하다
+  if (indoor && S.dev) for (const d of S.dev) if (d.k === 'candle' && d.f === S.floor) lit(d.x, d.y, 4.6, '255,196,120', 0.72 + Math.sin(performance.now() / 95 + d.x * 7) * 0.06);   // 실내 그림은 모아 둔 걸 쓰니까 불빛은 여기서 매 장 넣는다
+  if (indoor) { if (PWH) { LQ.length = LE.length = 0; PLL = 1; SEEK = 1; return; } const k = 0.42 + 0.4 * (1 - SKY.dark); r *= k; g2 *= k; b2 *= k; }   // 정전된 실내: 낮에도 어둑하고 밤에는 바깥보다 캄캄하다
   else if (r > 249 && g2 > 249 && b2 > 249) { LQ.length = LE.length = 0; PLL = 1; SEEK = 1; return; }
   ownLights();
   const w = (cv.width >> 1) + 1, h = (cv.height >> 1) + 1; if (!LMC || LMC.width !== w || LMC.height !== h) { LMC = document.createElement('canvas'); LMC.width = w; LMC.height = h; LMX = LMC.getContext('2d'); }
@@ -1641,7 +1659,7 @@ function lmApply(indoor) {
     else { const a = L[5] + 0.7854; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R, a - L[6], a + L[6]); x.closePath(); x.fill(); x.globalAlpha = 0.4; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, R * 0.8, a - L[6] * 1.7, a + L[6] * 1.7); x.closePath(); x.fill(); x.globalAlpha = 1; }   // 화면이 기울어 있어서 땅 위의 방향은 45도 돌아가 보인다
   }
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(LMC, 0, 0, w * 2, h * 2); g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false; screen();
-  g.fillStyle = '#fff1c4'; for (const e of LE) g.fillRect(SX(e[0], e[1]) - Z * 0.22, SY(e[0], e[1]) - e[2] * HK * Z - Z * 0.1, Z * 0.44, Z * 0.22);   // 켜진 등은 어둠에 묻히지 않게 다시 찍는다
+  g.fillStyle = '#fff1c4'; for (const e of LE) { const w2 = e[3] || 0.44; g.fillRect(SX(e[0], e[1]) - Z * w2 / 2, SY(e[0], e[1]) - e[2] * HK * Z - Z * w2 / 2, Z * w2, Z * (e[3] ? w2 * 1.4 : 0.22)); }   // 켜진 등은 어둠에 묻히지 않게 다시 찍는다
   PLL = clamp((r * 0.3 + g2 * 0.59 + b2 * 0.11) / 255 + lightAt(pl.x, pl.y) + (S.lt ? 0.3 : 0) + (RIDE ? 0.2 : 0), 0, 1);
   SEEK = S.lt || (RIDE && !VT[RIDE.t].pedal) ? 1.1 : PLL < 0.4 ? 0.55 : PLL < 0.65 ? 0.8 : 1;   // 어두우면 감염자도 멀리는 못 본다. 불을 켜면 멀리서도 보인다
   LQ.length = LE.length = 0;
@@ -1667,7 +1685,7 @@ function lightTick(dm) {                                // 켜 둔 동안 닳는
 }
 let lastPh = null;
 function lightHud() {
-  const b = $('ltb'); if (!b) return; const need = started && (S.lt || SKY.dark > 0.3 || (S.scene === 'in' && S.fl.nopower)), C = chg();
+  const b = $('ltb'); if (!b) return; const need = started && (S.lt || SKY.dark > 0.3 || (S.scene === 'in' && !PWH)), C = chg();
   b.style.display = need ? '' : 'none'; b.className = S.lt ? 'tb on' : 'tb'; b.lastElementChild.textContent = S.lt === 'flash' ? '손전등 ' + Math.ceil(C.flash) + '%' : S.lt === 'elight' ? '비상등 ' + Math.ceil(C.elight) + '%' : S.lt === 'phone' ? '폰 불빛' : '불 켜기';
   if (!started) return;
   if (lastPh !== null && lastPh !== SKY.ph && !fading && S.scene === 'world') {
@@ -1677,6 +1695,56 @@ function lightHud() {
     else if (SKY.ph === '아침') toast('날이 밝았다.', 2200);
   }
   lastPh = SKY.ph;
+}
+/* ---------- 내려놓는 장치: 양초와 이동식 발전기 ----------
+   S.dev에 [종류, 있는 곳(바깥 'w' 또는 층), 자리, 켜짐, 남은 양]으로 둔다. 양초는 남은 분, 발전기는 남은 기름(L). */
+const GENR = 25, GENTANK = 10, DEVE = new WeakMap();
+const devs = () => S.dev || (S.dev = []);
+const devHere = d => S.scene === 'world' ? d.f === 'w' : d.f === S.floor;
+function floorSpot(F) { const b = typeof F === 'number' ? TIP : typeof F === 'string' && F[0] === 'b' ? bOf(F) : null; if (b) return [b.cx, b.cy, Math.sqrt(b.area) / 2, b]; const p = PLACES.find(q => q.f === F || (typeof F === 'string' && F.indexOf(q.f) === 0)); return p ? [p.x, p.y, 10, p] : null; }
+function powerAt(x, y) { if (!S.fl.nopower) return true; if (S.dev) for (const d of S.dev) if (d.k === 'gen' && d.on && d.f === 'w' && Math.hypot(d.x - x, d.y - y) < GENR) return true; return false; }
+function powerHere() {                                  // 지금 서 있는 곳에 전기가 들어오나: 건물 안에서 돌리거나, 건물 가까이 바깥에서 돌리면 그 건물 전체가 켜진다
+  if (!S.fl.nopower) return true; if (S.scene === 'world') return powerAt(pl.x, pl.y);
+  const me = floorSpot(S.floor); if (!S.dev) return false;
+  for (const d of S.dev) { if (d.k !== 'gen' || !d.on) continue; if (d.f === S.floor) return true; if (d.f === 'w') { if (me && Math.hypot(d.x - me[0], d.y - me[1]) < GENR + me[2]) return true; } else { const q = floorSpot(d.f); if (me && q && q[3] === me[3]) return true; } }
+  return false;
+}
+function devPut(k, v) {
+  const a = pl.dir * Math.PI / 4, w = S.scene === 'world', d = { k, f: w ? 'w' : S.floor, x: w ? pl.x + Math.cos(a) * 0.9 : Math.floor(pl.x) + 0.5, y: w ? pl.y + Math.sin(a) * 0.9 : Math.floor(pl.y) + 0.5, on: k === 'candle' ? 1 : 0, v };
+  if (w && insideBuilding(d.x, d.y)) { d.x = pl.x; d.y = pl.y; } devs().push(d); if (!w) restoreDrops(); save(); return d;
+}
+let genT = 0, fumeT = 0;
+function devTick(dm) {                                  // 양초는 타고, 발전기는 한 시간에 반 리터씩 먹는다. 내가 다른 데 있어도 간다
+  const L = devs(); for (let i = L.length - 1; i >= 0; i--) { const d = L[i];
+    if (d.k === 'candle') { d.v -= dm; if (d.v <= 0) { L.splice(i, 1); if (devHere(d)) { toast('양초가 다 탔다.', 1800); if (S.scene === 'in') restoreDrops(); } } }
+    else if (d.k === 'gen' && d.on) { d.v -= dm * 0.5 / 60; if (d.v <= 0) { d.v = 0; d.on = 0; if (devHere(d)) { toast('발전기가 꺼졌다. 기름이 떨어졌다.', 2600); if (S.scene === 'in') restoreDrops(); } }
+      else if (S.scene === 'in' && d.f === S.floor) { S.hp = Math.max(1, S.hp - dm * 12 / 60); if (!fumeT) { fumeT = 1; toast('발전기 매연에 머리가 아프다. 안에서 돌리면 안 된다. 밖에 내놓자.', 4600); } } } }
+}
+function genNoise(dt) {                                 // 도는 발전기는 계속 시끄럽다: 바깥에서는 둘레 감염자가 그쪽으로 모이고, 안에서는 그 층이 다 듣는다
+  genT -= dt; if (genT > 0 || !S.dev) return; genT = 1.6;
+  for (const d of S.dev) { if (d.k !== 'gen' || !d.on || !devHere(d)) continue; const dd = Math.hypot(d.x - pl.x, d.y - pl.y); if (dd < 60) sfx('engine', clamp(1.1 - dd / 55, 0.12, 0.9));
+    if (S.scene === 'world') { if (!LURE || LURE.q) LURE = { x: d.x, y: d.y, t: 2.4, q: 1, s: 0 }; } else noise(d.x, d.y, 8); }
+}
+function devUse(d) {
+  if (d.k === 'candle') { devs().splice(devs().indexOf(d), 1); if (d.v >= 45 && invWeight() + ITEMS.candle.w <= carry()) { S.inv.push('candle'); (S.cnd || (S.cnd = [])).push(Math.round(d.v)); toast('양초를 끄고 챙겼다. ' + (d.v >= 90 ? Math.round(d.v / 60) + '시간쯤' : '조금') + ' 더 탄다.', 2000); } else toast('몽당초만 남아서 두고 간다.', 1800); sfx('pick'); if (S.scene === 'in') restoreDrops(); scanInv(); save(); return; }
+  genMenu(d);
+}
+function genMenu(d) {
+  if (sheetOpen) closeSheet(); const I = id => S.inv.indexOf(id), B = [], close = () => { $('talk').style.display = 'none'; TK = null; if (S.scene === 'in') restoreDrops(); save(); }; TK = { dev: d };
+  const cv2 = $('tkp'), x = cv2.getContext('2d'); cv2.width = 44; cv2.height = 58; x.clearRect(0, 0, 44, 58); x.fillStyle = '#2b2f35'; x.fillRect(6, 42, 32, 3); x.fillRect(8, 22, 3, 20); x.fillRect(33, 22, 3, 20); x.fillRect(8, 20, 28, 3); x.fillStyle = '#d0552f'; x.fillRect(12, 26, 20, 15); x.fillStyle = '#f4f1e8'; x.fillRect(25, 29, 5, 5); x.fillStyle = '#2b2f35'; x.fillRect(14, 29, 8, 2); x.fillRect(14, 33, 8, 2);
+  if (d.on) B.push(['끄기', () => { d.on = 0; close(); toast('발전기를 껐다.', 1600); }, 1]);
+  else B.push(['켜기', () => { if (d.v <= 0.05) return toast('기름이 없다. 휘발유 말통을 가져와서 부어야 한다.', 2800); d.on = 1; fumeT = 0; sfx('starter'); close(); noise(pl.x, pl.y, 10, true); toast(d.f === 'w' ? '발전기가 돈다. 둘레 25미터에 전기가 들어온다. 소리를 듣고 감염자가 모인다.' : '발전기가 돈다. 이 건물에 전기가 들어온다. 안이라 매연이 찬다.', 4600); logAdd('발전기를 돌렸다.'); }, 1]);
+  if ((I('jerryg') >= 0 || I('jerryh') >= 0) && d.v < GENTANK - 1) B.push(['말통 기름 넣기', () => { const k = I('jerryg') >= 0 ? 'jerryg' : 'jerryh'; S.inv[I(k)] = 'jerry0'; d.v = Math.min(GENTANK, d.v + (k === 'jerryg' ? 10 : 5)); sfx('pour'); scanInv(); genMenu(d); }]);
+  if (!d.on) B.push(['가방에 넣기', () => { if (invWeight() + ITEMS.pgen.w > carry()) return toast('무거워서 못 든다. 14kg이다. 가방을 비워야 한다.', 2600); devs().splice(devs().indexOf(d), 1); S.genF = d.v; S.inv.push('pgen'); scanInv(); close(); sfx('pick'); toast('발전기를 챙겼다.', 1600); }]);
+  B.push(['닫기', close]);
+  $('tkn').textContent = '이동식 발전기'; $('tkr').textContent = '기름 ' + d.v.toFixed(1) + 'L / ' + GENTANK + 'L' + (d.on ? ' · 도는 중' : ''); $('tkt').textContent = d.on ? '덜덜거리며 돈다. 한 시간에 반 리터쯤 먹는다.' : d.v > 0.05 ? '꺼져 있다. 켜면 둘레에 전기가 들어온다.' : '기름통이 비었다. 휘발유 말통으로 채운다.'; $('tkq').style.display = 'none';
+  const E = $('tkb'); E.textContent = ''; for (const b of B) { const e = document.createElement('button'); e.type = 'button'; e.textContent = b[0]; if (b[2]) e.className = 'pri'; e.addEventListener('click', () => { sfx('ui'); b[1](); }); E.appendChild(e); }
+  $('talk').style.display = 'flex';
+}
+function drawDev(d, x, y) {                             // 바깥에서도 안에서도 같은 모양
+  if (d.k === 'candle') { box.bare = true; box(x - 0.07, y - 0.07, x + 0.07, y + 0.07, 0, 0.16 + 0.1 * Math.min(1, d.v / 360), '#f1ede2'); box.bare = false; lit(x, y, 4.6, '255,196,120', 0.72 + Math.sin(performance.now() / 95 + x * 7) * 0.06); LE.push([x, y, 0.36, 0.12]); return; }
+  box(x - 0.42, y - 0.3, x + 0.42, y + 0.3, 0, 0.08, '#2b2f35'); box(x - 0.34, y - 0.24, x + 0.34, y + 0.24, 0.08, 0.42, '#d0552f'); box(x - 0.2, y - 0.16, x + 0.1, y + 0.16, 0.5, 0.1, '#2b2f35'); box.bare = true; for (const sx of [-0.4, 0.36]) for (const sy of [-0.28, 0.24]) box(x + sx, y + sy, x + sx + 0.04, y + sy + 0.04, 0.08, 0.56, '#3a3f46'); box.bare = false;
+  if (d.on) face(x + 0.34, y - 0.1, x + 0.34, y + 0.02, 0.3, 0.4, (performance.now() / 300 | 0) % 2 ? '#7be08a' : '#3f8f5a');
 }
 /* 실제 모습에 맞춘 건물: 사진으로 확인한 것만 손으로 잡는다 */
 const W49 = ['#e6e1d6', '#d8cfc0', '#c4c8ca', '#a85a44', '#cbb9a3', '#9a948c', '#e0d2bc', '#b7a28c', '#d9d9d4', '#8f6a58'], R49 = ['#8f9498', '#a5a39c', '#789c84', '#9b9c9a', '#6f8f7a', '#b0aaa0'];
@@ -1693,6 +1761,15 @@ function styleReal() {
         b.top = [mkVol(Q, 0, 0.5, '#4a4f55', '#4a4f55', 'plain'), mkVol(Q, 0.5, 2.3, col, shade(col, 0.8), 'plain', { zb: b.h + 0.5, sg: { t, col, y: 2, h: 14, min: 30 } })]; } }
   }
   for (const b of M.blds) if (b.k2 === 'fire') { b.fire = 1; b.wall = '#e9e7e1'; b.roof = '#a9aeb2'; b.walls = mkWalls(b.p, b.wall); b.sg = { t: '119 ' + (b.n || '소방서'), col: '#c8362b', y: 31, h: 11, w: 150, min: 90 }; }   // 사진: 흰 타일 건물에 주황 차고 문, 붉은 119 간판
+  const bi = (n, fl) => { const i = M.blds.findIndex(q => q.n === n); return i >= 0 ? 'b' + i + '_' + fl : 'none'; };   // 소문 쪽지와 그 쪽지가 가리키는 곳
+  Object.assign(NOTES, {
+    rk0: ['생존 팁 (에타 캡처)', '자유게시판에 올라온 것들 모음\n· 배트에 못 박으려면 망치가 있어야 됨. 못을 누르면 됨\n· 대걸레 + 칼 + 청테이프 = 창. 청테이프를 누르면 됨\n· 계산기 뜯으면 건전지 나옴\n· 토익책은 불쏘시개로 좋음. 라이터 필요\n· 공업수학 책 읽으면 안 졸려도 잠 옴. 진짜임\n· 응급처치 교재 한 번 읽어 두면 약이 더 잘 들음\n· 자판기는 전기만 들어오면 동전으로 됨\n· 담요 있으면 침대 없어도 잠\n· 무기 다 닳아 가면 박스테이프나 청테이프 감으면 좀 더 씀\n· 락스 뿌리면 쫓아오던 애들이 냄새 때문에 놓침. 세제 쏟으면 미끄러짐\n· 포스트잇 붙이면 폰 지도에 표시됨', 9, 'study', 'books', 0],
+    rk1: ['독서실 책상 낙서', 'E동 4층 끝 방 교수님 별명이 사무라이인 거 앎?\n일본에서 박사 하고 왔는데 연구실 진열장에 진짜 칼 있음. 면담 갔다가 봄. 모형 아니고 날 서 있음.\n ㄴ 그거 허가 받은 거라던데\n ㄴ 진열장 열쇠는 E동 1층 조교 책상에 있음. 청소할 때 봄\n ㄴ 이 시국에 그게 왜 궁금한데\n ㄴ 이 시국이니까 궁금하지', 9, 'study', 'sdesk', 1],
+    rk2: ['양궁 동아리 모집 공고', "양궁 동아리 '과녁' 신입 모집\n장비는 체육관 2층 장비실 캐비닛에 있습니다. 대회용 컴파운드 보우 2대, 화살 넉넉함.\n캐비닛 번호는 학생회관 3층 동아리방 책상에 적어 둡니다. 제발 좀 외우세요.", 8, 'study', 'sdesk', 0],
+    rk2b: ['동아리방 메모', '캐비닛 0312\n(개강일. 또 까먹으면 회비 두 배)\n\n3/2 연습 취소. 체육관 문 닫는다고 함.', bi('학생회관', 3), 'club', 'desk', 0],
+    rk3: ['시설관리 인수인계', '조경 반장님 전달 사항\n작년 태풍 때 산 엔진톱은 종합교육관 1층 시설관리실 공구 선반에 둠.\n기름은 조금 들어 있음. 소리가 커서 수업 시간엔 쓰지 말 것.\n체인 날 조심.', 1, 'office', 'desk', 1],
+  });
+  Object.assign(NKIND, { rk0: 'screen', rk1: 'memo', rk2: 'notice', rk2b: 'memo', rk3: 'ledger' });
   const SAL = '#cf9a84', SAL2 = '#d3a28c', PH = '#b06a54', RF = '#b8b0a6', GLG = '#4f9f8c', GLB = '#3f74b4';
   const tip = TIP;                                      // TIP: 북쪽 17층·남쪽 15층 두 동과 그 사이 낮은 유리 건물, 아래 다섯 층은 띠창
   if (tip) { tip.vol = [
@@ -1737,6 +1814,8 @@ function bten(b, fl) {                                  // 그 층에 들어 있
   if (fl > 1 && L.length < 3) { const U = b.z49 ? U49 : U0; for (let j = 0; j < 4; j++) { const s = U[(hr(b.i * 7 + fl, 60 + j) * U.length) | 0], n = ROOMS[SHOP[s][0]] ? ROOMS[SHOP[s][0]][0] : RNAME[SHOP[s][0]]; if (n && L.indexOf(n) < 0) L.push(n); } }
   return c[fl] = L;
 }
+const USP = { '공학관E동:4': ['prof', 2, '교수 연구실'], '체육관:2': ['gear', 2, '양궁부 장비실'], '학생회관:3': ['club', 2, '동아리방'], '종합교육관:1': ['facil', 2, '시설관리실'] };   // 건물 이름:층 → 그 층에 꼭 들어가는 방
+Object.assign(RNAME, { prof: '교수 연구실', gear: '양궁부 장비실', club: '동아리방', facil: '시설관리실' }); Object.assign(FLOORC, { prof: '#b9a98c', gear: '#b8bcc2', club: '#c8bfae', facil: '#a3a8aa' }); Object.assign(FLOORP, { prof: 1, gear: 3, club: 4, facil: 3 });
 function bshops(b) {                                    // 1층 가게: 지도에 찍힌 업종이 먼저, 모자라면 건물 번호로 정한다
   if (b._s) return b._s; const seen = {}, L = [];
   for (const s of b.shops || []) { const key = s.n ? s.s + s.n : s.s; if (!seen[key]) { seen[key] = seen[s.s] = 1; L.push(s); } }
@@ -1762,7 +1841,7 @@ function bplan(F) {
   else if (k === 'ind') { if (fl === 1) { add('factory', 3, '작업장'); add('ware', 2, '자재 창고'); add('lockerr', 1, '탈의실'); add('office2', 1, '사무실'); add('cafeteria', 2, '구내식당'); } else { add('office2', 1, '사무실'); add('office2', 1, '설계실'); add('cafeteria', 2, '구내식당'); add('ware', 2, '창고'); } shop(); }
   else if (k === 'shed') add('ware', 2, '창고');
   else if (k === 'school') { if (fl === 1) { add('teach', 2, '교무실'); add('clinic', 2, '보건실'); add('cafeteria', 2, '급식실'); } }
-  else if (k === 'univ') { if (fl === 1) { add('lobbyapt', 2, '로비'); add('cafeteria', 2, '학생식당'); add('office2', 1, '학과 사무실'); } add('labu', 2, '실습실'); }
+  else if (k === 'univ') { const sp = USP[b.n + ':' + fl]; if (sp) add(sp[0], sp[1], sp[2]); if (fl === 1) { add('lobbyapt', 2, '로비'); add('cafeteria', 2, '학생식당'); add('office2', 1, '학과 사무실'); } add('labu', 2, '실습실'); }
   else if (k === 'church') { if (fl === 1) add('chapel', 3, '예배당'); add('office2', 1, '교회 사무실'); add('cafeteria', 2, '식당'); }
   const def = k === 'hospital' ? ['ward', 'ward', 'clinic'] : k === 'hotel' ? ['hroom'] : k === 'fire' ? ['lockerr', 'office2'] : k === 'apt' || k === 'villa' ? ['unit', 'unitb', 'unit'] : k === 'school' ? ['class'] : k === 'univ' ? ['lecture', 'office2', 'labu'] : k === 'ind' || k === 'shed' ? ['ware'] : ['office2'];
   const W2 = { unitb: 1, class: 1, lecture: 1, labu: 1, ware: 1, clinic: 1 }, ci = lv > 1 ? 1 : -1; if (ci >= 0) N[ci] = 'core';
@@ -1785,15 +1864,16 @@ function nearBld() {                                    // 바로 앞의 건물 
 const stairAct = (F, dir) => isB(F) ? (dir > 0 ? (bFl(F) < blv(bOf(F)) ? '위층으로 올라가기' : null) : (bFl(F) > 1 ? '아래층으로 내려가기' : null)) : dir > 0 ? (F === 'st1' ? '승강장으로 올라가기' : F < 18 ? '위층으로 올라가기' : null) : (F === 'st2' ? '대합실로 내려가기' : F > 1 ? '아래층으로 내려가기' : F === 1 ? '지하로 내려가기' : null);
 /* 멀리서 쏘거나 던지는 것: [탄, 피해, 닿는 거리, 다음까지, 소리 반경] */
 const RARE = ['nailgun', 'nails', 'crowbar', 'axe', 'bat', 'hikepack', 'backpack', 'slingshot', 'marble', 'powerbank', 'burner', 'butane', 'vitamin', 'painkiller', 'elight', 'sanitizer'];
-const RANGED = { slingshot: ['marble', 30, 9, 0.9, 3], nailgun: ['nails', 45, 6, 0.5, 7], baseball: ['baseball', 18, 8, 1.0, 4], pistol: ['ammo38', 160, 14, 0.8, 45] };
-const BUNDLE = { marble: 6, nails: 10, ammo38: 6 };
+const RANGED = { bow: ['arrow', 90, 13, 1.0, 2], slingshot: ['marble', 30, 9, 0.9, 3], nailgun: ['nails', 45, 6, 0.5, 7], baseball: ['baseball', 18, 8, 1.0, 4], pistol: ['ammo38', 160, 14, 0.8, 45] };
+const BUNDLE = { marble: 6, nails: 10, ammo38: 6, arrow: 4 };
 function shoot(z, rw) {
   if (atkCd > 0) return; const R0 = RANGED[rw], i = S.inv.indexOf(R0[0]); if (i < 0) return;
   S.inv.splice(i, 1); atkCd = R0[3]; const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy), inS = S.scene === 'in';
-  pl.dir = dir8(dx, dy); swing(rw === 'baseball' ? 'throw' : 'gun', rw); sfx(rw === 'pistol' ? 'shot' : rw === 'nailgun' ? 'nail' : rw === 'slingshot' ? 'sling' : 'throw'); shots.push({ x0: pl.x, y0: pl.y, x1: z.x, y1: z.y, t0: performance.now() }); if (!z.mh) z.mh = Math.max(100, z.hp); noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
-  if (Math.random() > (rw === 'pistol' ? 0.92 : 0.96 - d / R0[2] * 0.35)) { toast('빗나갔다.', 900); if (rw === 'baseball' && inS) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']); save(); return; }
+  pl.dir = dir8(dx, dy); swing(rw === 'baseball' ? 'throw' : 'gun', rw); sfx(rw === 'pistol' ? 'shot' : rw === 'nailgun' ? 'nail' : rw === 'slingshot' || rw === 'bow' ? 'sling' : 'throw'); shots.push({ x0: pl.x, y0: pl.y, x1: z.x, y1: z.y, t0: performance.now() }); if (!z.mh) z.mh = Math.max(100, z.hp); noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
+  if (Math.random() > (rw === 'pistol' ? 0.92 : 0.96 - d / R0[2] * 0.35)) { toast('빗나갔다.', 900); if (rw === 'baseball' && inS) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']); if (rw === 'bow' && inS && Math.random() < 0.6) addDrop(z.x, z.y, '떨어진 화살', ['arrow']); save(); return; }
   z.hp -= R0[1]; z.hb = 3; z.wu = 0; marks.push({ x: z.x, y: z.y, t0: performance.now(), txt: '-' + R0[1] }); z.stun = rw === 'baseball' ? 2.2 : rw === 'pistol' ? 1.2 : 0.5; if (inS) fx.push({ x: z.x, y: z.y, r: 0.6, t: 0, a: 0.8 });
   if (rw === 'baseball' && inS && z.hp > 0) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']);
+  if (rw === 'bow' && inS && Math.random() < 0.5) addDrop(z.x, z.y, '박혔던 화살', ['arrow']);
   zfin(z); save();
 }
 const GNOTE = [
@@ -1859,6 +1939,10 @@ function buildFloor() {
     else if (type === 'laundry') { for (let c = 0; c < 4; c++) P('washer', c, 0); P('lshelf', 3, 2); P('lshelf', 3, 3); }
     else if (type === 'lounge') { P('counter', 0, 0); P('counter', 1, 0); P('fridge', 2, 0, { label: '공용 냉장고' }); P('water', 3, 0); P('vend', 0, 2); P('table', 2, 3); P('table', 3, 3); if (xb - xa > 4) { P('sofa', 6, 0); P('sofa', 7, 0); P('sofa', 8, 0); P('table', 6, 2); P('table', 7, 2); } }
     else if (type === 'study') { for (let c = 0; c <= xb - xa; c++) if (c % 5 !== 4) P('books', c, 0); P('sdesk', 0, 2); P('sdesk', 0, 3); P('sdesk', 3, 2); P('sdesk', 3, 3); if (xb - xa > 4) { P('sdesk', 6, 2); P('sdesk', 6, 3); P('sdesk', 8, 2); P('sdesk', 8, 3); } }
+    else if (type === 'prof') { P('desk', 0, 0, { label: '교수 책상' }); P('books', 2, 0); P('books', 3, 0); P('showcase', 5, 0, { fix: 'katana', label: '유리 진열장', lock: 'profkey', brk: 1, lockMsg: '유리 진열장이 잠겨 있다. 안에 칼이 보인다. 열쇠로 열거나, 뭘 들고 있으면 깨고 꺼낼 수 있다.' }); P('sofa', 0, 3); P('sofa', 1, 3); }
+    else if (type === 'gear') { P('closet', 0, 0, { fix: 'bow', label: '양궁부 캐비닛', lock: 'n:rk2b', lockMsg: '번호 자물쇠가 걸려 있다. 네 자리다. 번호를 알아야 한다.' }); P('closet', 1, 0, { label: '장비 캐비닛' }); P('lshelf', 3, 0, { label: '매트 선반' }); P('lshelf', 4, 0, { label: '공 선반' }); }
+    else if (type === 'club') { P('desk', 0, 0, { label: '동아리방 책상' }); P('desk', 1, 0, { label: '동아리방 책상' }); P('sofa', 0, 3); P('sofa', 1, 3); P('books', 3, 0, { label: '잡지 선반' }); P('closet', 5, 0, { label: '사물함' }); }
+    else if (type === 'facil') { P('lshelf', 0, 0, { fix: 'chainsaw', label: '공구 선반' }); P('lshelf', 1, 0, { label: '공구 선반' }); P('lshelf', 3, 0, { label: '자재 선반' }); P('desk', 5, 0, { label: '작업 일지 책상' }); }
     else if (type === 'office') { P('desk', 0, 0, { label: '사감 책상' }); P('desk', 1, 0, { label: '사감 책상' }); P('closet', 3, 0, { fix: 'keybox', label: '열쇠 보관함' }); P('sofa', 0, 3); P('books', 3, 3, { label: '서류 선반' }); }
     else if (type === 'parcel') { for (let c = 0; c < 4; c++) P('lshelf', c, 0, { label: '택배 선반' }); for (const [c, r] of [[0, 2], [0, 3], [3, 2], [3, 3]]) P('lshelf', c, r, { label: '택배 선반' }); }
     else if (type === 'cvs') { for (let c = 0; c < 3; c++) P('fridge', c, 0, { label: '음료 냉장고' }); P('counter', 8, 0, { label: '계산대' }); for (const c of [3, 4, 5, 6]) P('counter', c, 2, { label: '진열대' }); P('counter', 5, 0, { label: '진열대' }); P('counter', 6, 0, { label: '진열대' }); }
@@ -1902,6 +1986,7 @@ function buildFloor() {
   for (const o of IN.list) { const m = S.mv[o.id]; if (m) { if (IN.o[o.y * w + o.x] === o) IN.o[o.y * w + o.x] = null; o.x = m[0]; o.y = m[1]; } }   // 옮겨 둔 가구는 옮긴 자리에
   for (const o of IN.list) if (S.mv[o.id]) IN.o[o.y * w + o.x] = o;
   hold = null;
+  if (isB(F) && bOf(F).n === '공학관E동' && bFl(F) === 1) { const A = IN.list.filter(o => o.cont && (o.k === 'desk' || o.k === 'closet')); if (A.length) A[0].extra = ['profkey']; }   // 조교 책상 서랍의 진열장 열쇠
   for (const id in NOTES) { const N = NOTES[id]; if (N[2] !== F || !N[3]) continue; const A = IN.list.filter(o => o.room === N[3] && o.k === N[4] && o.cont); if (A.length) A[N[5] % A.length].note = id; }
 }
 /* 시야: 벽과 닫힌 문 너머는 보이지 않는다. 한 번 본 곳은 어둡게 남는다 */
@@ -1999,7 +2084,7 @@ const ITPL = {
   bat: '/b3d6a2 /a79c43', dumbbell: 'a2536 ab536 S5762', guitar: 'oa5b33 oa7922 /T88d32 K4b11 Kd211', lamp: 'K5d61 K7815 /K78b41 ab254 Yb621',
   golfclub: '/S52bc1 aac32', wrench: '/a4bb42 aa233 _c212 a3b22', knife: '/K3d682 /a79c42 ad311', axe: '/T3dc42 a8254 Sd215',
   hammer: '/T4da72 /a94d83', pipe: '/a3dc42 Gb333', crowbar: '/a3dc42 ac222 ab211 a2d21', shovel: '/T5bc42 /a2e4c4 Kc222',
-  cue: '/a2ed31 /Wd3e21', slingshot: 'T7926 /T7a442 /T8ab42 R4381', nailgun: 'a3594 Sc622 a5935 b9925', pistol: 'a3693 a9935 b7a21 G8722',
+  cue: '/a2ed31 /Wd3e21', katana: '/K2e5b2 /S6ad32 /W6ad31 /Y4a6c1', bow: 'oT8866 o_6866 /W838d1 /U28d81 Sd722', arrow: '/U3dc41 Sc322 /R2e4c2', chainsaw: 'O2866 K3542 S8973 K8871 K8c71 W3a22', sickle: 'oSa644 o_b743 /T3e7a2', pickaxe: '/T3dc42 /G82e82', cleaver: 'S6386 W6381 K2542 _c411', lumber: '/T3dd33 /U3d5b3', nailbat: '/K3d6a2 /T79c43 Sa311 Sd611 Sc211 Se511 S9611 Sb811', spear: '/T2eb51 /Sb5e22 Ka611', slingshot: 'T7926 /T7a442 /T8ab42 R4381', nailgun: 'a3594 Sc622 a5935 b9925', pistol: 'a3693 a9935 b7a21 G8722',
   baton: '/K3d6a3 /a7ac42',
   top: 'b6341 a34a3 a2627 ac627 a546a c6b42 _7411 _8411', puffer: 'b6341 a34a3 a2627 ac627 a546a c5861 c5b61 c2911 cc911 _7411 _8411', pants: 'b4481 a4582 a4739 a9739 a7722',
   socks: 'a3437 a3a52 b3431 a9437 a9a52 b9431', sneakers: 'a2755 a7962 G2bc2 c3911 c5911 c8a31', slippers: 'a2bc2 b5943 W6913 W8913',
@@ -2025,7 +2110,7 @@ const IDEF = {
   band: 'medbox #f1e3c8 #e9b7a0', bandage: 'bandage #f4f1e8', betadine: 'bottle #7a3b24 #f4f1e8 #f2c230', painkiller: 'blister #c8473c', coldmed: 'blister #e2b93b', digest: 'blister #4f8a55',
   pas: 'medbox #f4f1e8 #4f8a55', mask: 'mask #a9d4ee #7fb7d6 #dff0f8', sanitizer: 'pump #dfeaf2 #f4f1e8 #3f7fb0', wipes: 'wipes #7fb7d6 #3f7fb0', thermo: 'thermo', ointment: 'tube #f4f1e8 #c8473c #3f7fb0',
   vitamin: 'jar #f4f1e8 #e0802c #e0802c', sample: 'vial #7a2f6a #2b2f36', cure: 'syringe #5fc4b0',
-  cutter: 'cutter #e2b93b', scissors: 'scissors #c8473c', driver: 'driver #c8473c', multitap: 'multitap #f4f1e8', lighter: 'lighter #e0802c', flash: 'flash #2b2f36', battery: 'battery #2b2f36 #e2b93b',
+  cutter: 'cutter #e2b93b', scissors: 'scissors #c8473c', driver: 'driver #c8473c', multitap: 'multitap #f4f1e8', lighter: 'lighter #e0802c', flash: 'flash #2b2f36', battery: 'battery #2b2f36 #e2b93b', candle: 'tube #f4f1e8 #e0802c #f4f1e8', pgen: 'speaker #d0552f #2b2f36', katana: 'katana', bow: 'bow', arrow: 'arrow', chainsaw: 'chainsaw', bokken: 'cue #8a5a34', sickle: 'sickle', pickaxe: 'pickaxe', cleaver: 'cleaver', lumber: 'lumber', nailbat: 'nailbat', spear: 'spear', profkey: 'key #e2b93b',
   powerbank: 'powerbank #f4f1e8', cable: 'cable #f4f1e8', tape: 'roll #c79a5a', ducttape: 'roll #4f8a8a', ties: 'ties #f4f1e8', rope: 'rope #e9e2d2 #c8473c #b9b2a0', hanger: 'hanger #c79a5a',
   opener: 'opener #c8473c', chopsticks: 'chopsticks #d9b27a', papercup: 'papercup #f4f1e8', kettle: 'kettle #f4f1e8 #cfd4d8', burner: 'burner #3f7fb0 #dfe6ea', butane: 'butane #e0802c S #f4f1e8',
   pan: 'pan #5f666e', ext: 'ext #c8473c', elight: 'elight #e0802c', umbrella: 'umbrella #3d4a5c', basket: 'basket #7fb7d6 #5f9ab8', detergent: 'jug #3f7fb0 #f4f1e8 #f2c230',
@@ -2077,6 +2162,7 @@ function findTarget() {
   if (hold) target = { place: 1, label: (hold.label || hold.n || '가구') + ' 내려놓기' };
   else if (S.scene === 'in') {
     {
+    if (S.dev) for (const d of S.dev) { if (d.f !== S.floor) continue; const q = sc(d.x, d.y); if (q < bd && visNear(Math.floor(d.x), Math.floor(d.y))) { bd = q; target = { dev: d, label: d.k === 'candle' ? '양초 끄고 줍기' : '발전기 살피기' }; } }
     for (const o of IN.drops) { if (!S.conts[o.id] || !S.conts[o.id].length) continue; const d = sc(o.x + 0.5, o.y + 0.5);   // 다 턴 것은 더 잡히지 않는다
       if (d < bd && visNear(o.x, o.y)) { bd = d; target = { o, label: o.label + ' 뒤지기' }; } }
     for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, IN.t[o.y * IN.w + o.x] === 2 ? o.y + 1 : o.y)) continue; const slp = o.k === 'sofa' || o.k === 'bedf' || (o.k === 'bedh' && !o.cont); if (slp && S.fatigue > 70) continue; const d = sc(o.x + 0.5, o.y + 0.5) - (o.v === 'npc' ? 0.4 : 0) + (slp ? 0.3 : 0); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }   // 사람은 옆 서랍보다 먼저 잡힌다
@@ -2092,10 +2178,11 @@ function findTarget() {
       if (bv) target = { veh: bv, label: vname(bv) + ' 살펴보기' }; }
     for (const p of PUMPS) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 3.6) target = { pump: p, label: '주유기 쓰기' };
     for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5 && !(target && (target.veh || target.pump))) target = { enter: p, label: p.n + ' 들어가기' };
+    if (S.dev) for (const d of S.dev) if (d.f === 'w' && Math.hypot(d.x - pl.x, d.y - pl.y) < 1.8) target = { dev: d, label: d.k === 'candle' ? '양초 끄고 줍기' : '발전기 살피기' };
     for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: b.n ? b.n + ' 뒤지기' : b.d ? '내려놓은 물건 줍기' : '떨어진 가방 줍기' };
   }
   aimFind(); atkHud();
-  const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter || target.veh || target.off ? 'enter' : target.pump ? 'water' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
+  const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter || target.veh || target.off ? 'enter' : target.pump ? 'water' : target.wd ? 'open' : target.dev ? 'look' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
   if (b.dataset.ic !== ic) { b.dataset.ic = ic; b.firstElementChild.innerHTML = ICON[ic]; }
   const lab = cancel ? '그만두기' : on ? target.label : ''; b.className = on ? 'rb' : 'rb off'; L.style.display = on ? 'block' : 'none'; if (on && L.textContent !== lab) L.textContent = lab;
   const bb = $('busyb'); if (cancel) { bb.style.display = 'block'; const t = busyLab + ' · 움직이면 멈춘다'; if (bb.firstElementChild.textContent !== t) bb.firstElementChild.textContent = t; bb.lastElementChild.firstElementChild.style.width = (100 * (1 - busy / busyMax)).toFixed(1) + '%'; } else if (bb.style.display !== 'none') bb.style.display = 'none';
@@ -2124,8 +2211,13 @@ function act() {
     startBusy(tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
     return;
   }
+  if (T.o && T.o.lock && !(S.ul && S.ul[T.o.id])) { const lk = T.o.lock, code = lk.slice(0, 2) === 'n:', ok = code ? S.notes[lk.slice(2)] : S.inv.indexOf(lk) >= 0, U = S.ul || (S.ul = {});
+    if (ok) { U[T.o.id] = 1; sfx('door'); toast(code ? '동아리방 메모에 있던 번호를 돌렸다. 열렸다.' : '열쇠가 맞는다. 열렸다.', 2200); }
+    else if (T.o.brk && eqOf() && WEAP[eqOf()]) { U[T.o.id] = 1; sfx('glass'); noise(pl.x, pl.y, 16, true); toast('유리를 깼다. 소리가 크게 났다.', 2200); }
+    else return toast(T.o.lockMsg || '잠겨 있다.', 4200); save(); }
   if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => { sfx('open'); openSheet(T.o); }; noise(pl.x, pl.y, 2.5); }
   else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) sfx('locked'), toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); sfx('door'); save(); } }
+  else if (T.dev) devUse(T.dev);
   else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } scanInv(); if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast(T.wd.d === 2 ? '쓸 만한 걸 챙겼다.' : T.wd.d ? '다시 챙겼다.' : '가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
   else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
   else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
@@ -2135,12 +2227,12 @@ function act() {
   else if (T.o.k2 === 'gen' || T.o.k2 === 'track' || T.o.k2 === 'train') act2(T.o.k2);
   else if (T.o.k === 'exit' && S.inv.indexOf('masterkey') < 0 && !S.fl.act1) toast('현관 셔터가 내려와 있다. 사감실의 마스터키가 있어야 손으로 올릴 수 있다.', 3600);
   else if (T.o.v === 'npc') talk(T.o.npc);
-  else if (T.o.v === 'kara') { if (S.fl.nopower) toast('전기가 나가서 켜지지 않는다.'); else if (karaT > 0) toast('이미 반주가 나오고 있다.'); else { karaT = 45; karaP = [T.o.x + 0.5, T.o.y + 0.5]; toast('반주가 쩌렁쩌렁 나온다. 이 층 감염자가 다 이쪽으로 온다.', 3600); } }
+  else if (T.o.v === 'kara') { if (!powerHere()) toast('전기가 나가서 켜지지 않는다.'); else if (karaT > 0) toast('이미 반주가 나오고 있다.'); else { karaT = 45; karaP = [T.o.x + 0.5, T.o.y + 0.5]; toast('반주가 쩌렁쩌렁 나온다. 이 층 감염자가 다 이쪽으로 온다.', 3600); } }
   else if (T.o.k2 === 'atm') toast('현금인출기 화면에 점검 중이라고 떠 있다.');
   else if (T.o.k === 'exit') fade('현관 밖으로 나왔다.', () => { const first = !S.fl.act1; S.fl.act1 = 1; S.scene = 'world'; if (!S.wx) findSpawn(); else { pl.x = S.wx; pl.y = S.wy; } camX = pl.x; camY = pl.y; if (first) { logAdd('생활관을 빠져나왔다. 1막 끝.'); CARDS = END1; storyI = 0; started = false; showStory(); } });
   else if (T.o.k === 'dirb') showDir();
   else if (T.o.k === 'elev') toast(S.fl.nopower ? '엘리베이터 표시등이 꺼져 있다.' : '엘리베이터는 1층에 멈춘 채 올라오지 않는다.');
-  else if (T.o.k === 'vend') toast(S.fl.nopower ? '자판기는 꺼져 있다.' : '자판기는 아직 켜져 있다. 동전이 있어야 한다.');
+  else if (T.o.k === 'vend') { const ci = S.inv.indexOf('coins'); if (!powerHere()) toast('자판기는 꺼져 있다. 전기가 들어와야 한다.'); else if (ci < 0) toast('자판기는 켜져 있다. 동전이 있어야 한다.'); else { const d = ['cola', 'cancoffee', 'water5'][(Math.random() * 3) | 0]; S.inv[ci] = d; sfx('pick'); scanInv(); save(); toast('동전을 넣었다. ' + ITEMS[d].n + ' 하나가 떨어졌다.', 2200); } }
   else if (T.o.k === 'water' && S.fl.nowater) toast('정수기에서 물이 나오지 않는다.');
   else if (T.o.k === 'water') { const i = S.inv.indexOf('pet'); if (i < 0) toast('물을 담을 빈 병이 없다.'); else { S.inv[i] = 'water5'; toast('빈 페트병에 물을 받았다.'); save(); } }
 }
@@ -2199,15 +2291,56 @@ function useItem(id) {
   if (MED[id]) { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, MED[id]); sel = null; renderSheet(); $('desc').textContent = S.inf > 0 ? '열이 좀 내렸다. 낫는 건 아니고 잠깐 멈춘 거다.' : '딱히 달라진 건 없다.'; save(); return; }
   if (id === 'firecracker') { if (S.scene !== 'world') { $('desc').textContent = '안에서 터뜨리면 전부 여기로 몰려온다. 밖에서 쓰자.'; return; } S.inv.splice(i, 1); const a = pl.dir * Math.PI / 4; LURE = { x: pl.x + Math.cos(a) * 9, y: pl.y + Math.sin(a) * 9, t: 28 }; closeSheet(); toast('폭죽을 던졌다. 30초쯤 터진다. 그동안 반대쪽으로 빠진다.', 3800); return; }
   if (id === 'radio') { radioPlay(); return; }
+  if (id === 'candle') { if (S.inv.indexOf('lighter') < 0) { $('desc').textContent = '불 붙일 게 없다. 라이터가 있어야 한다.'; return; } S.inv.splice(i, 1); const left = S.cnd && S.cnd.length ? S.cnd.pop() : 360; devPut('candle', left); closeSheet(); toast('양초를 켜서 내려놓았다. ' + (left >= 90 ? Math.round(left / 60) + '시간쯤 탄다.' : '얼마 안 남았다.'), 2400); return; }
+  if (id === 'pgen') { S.inv.splice(i, 1); const d = devPut('gen', S.genF || 0); S.genF = 0; closeSheet(); toast(S.scene === 'world' ? '발전기를 내려놓았다. 가까이서 행동 버튼을 누르면 기름을 넣고 켤 수 있다.' : '발전기를 내려놓았다. 안에서 돌리면 매연이 찬다. 건물 바로 밖에 둬도 전기는 들어온다.', 4600); return; }
   if (id === 'flash' || id === 'elight') { const C = chg(); if (S.lt === id) S.lt = null; else if (C[id] > 0) S.lt = id; sfx('ui'); save(); renderSheet(); select(id); lightHud();
     $('desc').textContent = S.lt === id ? eul(ITEMS[id].n) + ' 켰다. ' + Math.ceil(C[id]) + '% 남았다.' : C[id] > 0 ? eul(ITEMS[id].n) + ' 껐다. ' + Math.ceil(C[id]) + '% 남았다.' : id === 'flash' ? '건전지가 다 됐다. 건전지를 눌러서 갈아 끼우자.' : '불이 안 들어온다. 다 닳았다.'; return; }
   if (id === 'battery' && S.inv.indexOf('flash') >= 0) { const C = chg(); if (C.flash > 90) { $('desc').textContent = '손전등 건전지는 아직 넉넉하다. ' + Math.ceil(C.flash) + '%.'; return; } S.inv.splice(i, 1); C.flash = 100; sfx('equip'); save(); renderSheet(); $('desc').textContent = '손전등 건전지를 갈았다.'; return; }
   if (id === 'mapbook') { S.fl.mapb = 1; $('desc').textContent = '볼펜으로 X표 친 곳이 여럿 있다. 옆에 "경찰이 차로 막음"이라고 적혀 있다. 폰 지도에 옮겨 적었다. 차로 갈 때는 피해 가면 된다.'; save(); return; }
+  if (USES[id]) { USES[id](i); return; }
   const f = FOOD[id]; if (!f) return;
   if (f[3]) S.inv[i] = f[3]; else S.inv.splice(i, 1); sfx(ITEMS[id].c === '음료' ? 'drink' : 'eat');
-  S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1]); S.fatigue = clamp100(S.fatigue + f[2]);
+  S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1) * (f[0] > 0 && S.fl.rdcook ? 1.15 : 1) * (f[0] > 0 && ((CANS[id] && hasI('opener')) || (NOODLE[id] && hasI('chopsticks'))) ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1] * (f[1] > 0 && hasI('papercup') ? 1.1 : 1)); S.fatigue = clamp100(S.fatigue + f[2]);
   sel = null; renderSheet(); $('desc').textContent = f[4] || (eul(ITEMS[id].n) + (ITEMS[id].c === '음료' ? ' 마셨다.' : ' 먹었다.')); save();
 }
+const used = t => { sel = null; renderSheet(); $('desc').textContent = t; save(); }, hasI = k => S.inv.indexOf(k) >= 0, daily = k => { if (S.fl[k] === gameDay + 1) return false; S.fl[k] = gameDay + 1; return true; };
+function craft(out, parts, tool, done, need) { if (parts.every(hasI) && (!tool || hasI(tool))) { for (const q of parts) S.inv.splice(S.inv.indexOf(q), 1); S.inv.push(out); sfx('equip'); scanInv(); used(done); } else $('desc').textContent = need; }
+function rumor() { const k = ['rk1', 'rk2', 'rk3'].find(q => !S.notes[q]); if (!k) { $('desc').textContent = '에타를 끝까지 내려 봤다. 볼 만한 건 다 봤다.'; return; } S.notes[k] = 1; logAdd('에타에서 봤다: ' + NOTES[k][0]); closeSheet(); readNote(k); }
+const ULAB = { candle: '불 붙이기', pgen: '내려놓기', battery: '손전등에 넣기', nails: '배트에 박기', ducttape: '감기', tape: '무기에 감기', mop: '창 만들기', detergent: '바닥에 쏟기', bleach: '뿌리기', box: '불 붙이기', booktoeic: '불 붙이기', bookaid: '읽기', cookbook: '읽기', bookmath: '읽기', novel: '읽기', boardgame: '한 판 하기', earbuds: '듣기', calc: '뜯기', laptop: '켜기', usb: '꽂기', blanket: '덮고 자기', rope: '짐 묶기', cable: '충전하기', postit: '지도에 표시', ointment: '바르기', betadine: '소독하기', pas: '붙이기', digest: '먹기', towel: '감기', wipes: '닦기' };   // 가방에서 누르면 나오는 단추 이름
+const CANS = { tuna: 1, ham: 1 }, NOODLE = { ramen: 1, cupramen: 1, dosirak: 1, rice: 1, kimbap: 1 };
+function nearZ(r, fn) { const A = S.scene === 'world' ? wz : zoms; let n = 0; for (const z of A) if (Math.hypot(z.x - pl.x, z.y - pl.y) < r) { fn(z); n++; } return n; }
+function kindle(i, min, t) { if (!hasI('lighter')) return used('불쏘시개로 쓰기 좋은데 라이터가 없다.'); S.inv.splice(i, 1); devPut('candle', min); closeSheet(); toast(t, 2400); }
+function mend(i, k) { const e = eqOf(); if (!e || !WEAP[e]) return used('손에 든 무기가 있어야 감을 수 있다.'); if (durOf(e) >= WDUR[e]) return used(ITEMS[e].n + '은(는) 아직 멀쩡하다.'); S.inv.splice(i, 1); if (!S.du) S.du = {}; S.du[e] = Math.min(WDUR[e], durOf(e) + Math.ceil(WDUR[e] * k)); sfx('equip'); used(ITEMS[e].n + '에 감았다. 내구 ' + S.du[e] + '/' + WDUR[e] + '.'); }
+const USES = {
+  detergent: i => { S.inv.splice(i, 1); const n = nearZ(3.5, z => { z.stun = Math.max(z.stun || 0, 4); }); closeSheet(); toast(n ? '세제를 바닥에 쏟았다. 다가오던 놈들이 미끄러진다.' : '세제를 바닥에 쏟았다. 근처에 아무도 없었다.', 2400); },
+  bleach: i => { S.inv.splice(i, 1); const n = nearZ(9, z => { z.st = 'idle'; z.mem = 0; z.wt = 3; }); scentEnd = performance.now() + 9000; closeSheet(); toast(n ? '락스를 뿌렸다. 냄새가 독해서 쫓아오던 놈들이 방향을 잃었다.' : '락스를 뿌렸다. 코만 맵다.', 2400); },
+  box: i => kindle(i, 40, '상자를 뜯어서 불을 붙였다. 오래는 못 간다.'),
+  tape: i => mend(i, 0.3),
+  rope: i => { if (S.fl.tied) return used('짐은 이미 묶어 놨다.'); S.inv.splice(i, 1); S.fl.tied = 1; used('짐을 묶어서 멨다. 이제 2kg을 더 든다.'); },
+  cable: () => { if (!hasI('elight')) return used('충전할 비상조명등이 없다.'); if (!powerHere()) return used('전기가 들어오는 곳이어야 한다. 발전기를 돌려도 된다.'); if (chg().elight >= 100) return used('비상조명등은 이미 가득 차 있다.'); chg().elight = 100; used('비상조명등을 가득 채웠다.'); },
+  postit: i => { S.inv.splice(i, 1); const P = S.pins || (S.pins = []); P.push(S.scene === 'world' ? [pl.x, pl.y] : pmMe().slice(0, 2)); if (P.length > 12) P.shift(); used('포스트잇을 붙였다. 폰 지도에 노란 표시로 남는다.'); },
+  pen: () => used('책을 읽을 때 가방에 있으면 절반 시간에 읽는다.'), papercup: () => used('가방에 있으면 마실 것이 조금 더 찬다.'), opener: () => used('가방에 있으면 통조림을 더 든든하게 먹는다.'), chopsticks: () => used('가방에 있으면 라면과 도시락을 제대로 먹는다.'), coins: () => used('전기가 들어오는 자판기에 쓴다.'),
+  ointment: i => { S.inv.splice(i, 1); S.hp = Math.min(100, S.hp + (S.fl.rdaid ? 15 : 10)); used('연고를 발랐다. 쓰라린 게 좀 가라앉는다.'); },
+  betadine: i => { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, S.fl.rdaid ? 270 : 180); S.hp = Math.min(100, S.hp + 3); used(S.inf > 0 ? '물린 데를 소독했다. 열 오르는 게 좀 늦춰진다.' : '긁힌 데를 소독했다.'); },
+  pas: i => { S.inv.splice(i, 1); S.fatigue = clamp100(S.fatigue + 8); used('어깨에 파스를 붙였다. 좀 살 것 같다.'); },
+  digest: i => { S.inv.splice(i, 1); S.hunger = clamp100(S.hunger + 6); used('속이 편해졌다.'); },
+  towel: i => { S.inv.splice(i, 1); S.hp = Math.min(100, S.hp + (S.fl.rdaid ? 9 : 6)); used('수건을 찢어서 다친 데를 감았다.'); },
+  wipes: i => { S.inv.splice(i, 1); S.hp = Math.min(100, S.hp + 2); used('손이랑 긁힌 데를 닦았다.'); },
+  bookaid: () => { if (S.fl.rdaid) return used('이미 다 읽었다.'); S.fl.rdaid = 1; passTime(hasI('pen') ? 30 : 60); used((hasI('pen') ? '밑줄 치면서 30분 만에' : '한 시간') + ' 읽었다. 이제 연고, 소독약, 수건을 제대로 쓴다. 치료 효과가 오른다.'); },
+  cookbook: () => { if (S.fl.rdcook) return used('이미 다 읽었다.'); S.fl.rdcook = 1; passTime(hasI('pen') ? 30 : 60); used((hasI('pen') ? '밑줄 치면서 30분 만에' : '한 시간') + ' 읽었다. 같은 걸 먹어도 좀 더 든든하게 먹는 법을 알았다.'); },
+  bookmath: () => { S.fl.drowsy = 1; passTime(20); used('세 쪽 읽었는데 눈이 감긴다. 지금은 기력이 남아 있어도 잘 수 있다.'); },
+  booktoeic: i => kindle(i, 50, '몇 장 찢어서 불을 붙였다. 한 시간도 못 간다.'),
+  novel: () => { if (!daily('nvd')) return used('오늘은 더 안 읽힌다.'); passTime(40); S.fatigue = clamp100(S.fatigue + 6); used('몇 장 읽으니 좀 살 것 같다.'); },
+  boardgame: () => { if (!daily('bgd')) return used('오늘은 한 판 했다.'); passTime(40); S.fatigue = clamp100(S.fatigue + 5); used('혼자 주사위를 굴렸다. 셋이 하면 더 재밌을 텐데.'); },
+  earbuds: () => { if (!daily('ebd')) return used('배터리를 아껴야 한다.'); passTime(10); S.fatigue = clamp100(S.fatigue + 4); used('노래 두 곡을 들었다.'); },
+  calc: i => { S.inv[i] = 'battery'; sfx('equip'); scanInv(); used('계산기를 뜯어서 건전지를 뺐다.'); },
+  laptop: () => { if (!powerHere() && !hasI('powerbank')) return used('배터리가 없다. 전기가 들어오는 데서 켜거나 보조배터리가 있어야 한다.'); rumor(); },
+  usb: () => { if (!hasI('laptop')) return used('꽂을 데가 없다. 노트북이 있어야 한다.'); USES.laptop(); },
+  blanket: () => { closeSheet(); sleep(); },
+  nails: () => craft('nailbat', ['bat', 'nails'], 'hammer', '배트에 못을 박았다.', '야구 배트와 망치가 있으면 못 박은 배트를 만들 수 있다.'),
+  ducttape: i => { if (hasI('mop') && hasI('knife')) craft('spear', ['mop', 'knife', 'ducttape'], null, '대걸레 자루에 칼을 감았다. 창이 됐다.', ''); else mend(i, 0.5); },
+  mop: () => craft('spear', ['mop', 'knife', 'ducttape'], null, '대걸레 자루에 칼을 감았다. 창이 됐다.', '주방칼과 청테이프가 있으면 창을 만들 수 있다.'),
+};
 function sleepSpot() {                                  // 지금 선 곳에서 잘 수 있나: [되나, 한마디]
   if (S.scene !== 'in') return [0, '밖에서는 못 잔다.'];
   const w = IN.w, k = Math.floor(pl.x) + Math.floor(pl.y) * w;
@@ -2218,10 +2351,10 @@ function sleepSpot() {                                  // 지금 선 곳에서 
 }
 function sleep() {
   const say = t => { if (sheetOpen) { $('desc').textContent = t; $('dnm').textContent = ''; $('dchips').textContent = ''; $('dpic').style.display = 'none'; } else toast(t, 3000); };
-  if (S.fatigue > 70) return say('아직 잠이 오지 않는다. 기력이 70 밑으로 내려가면 잘 수 있다.');
+  if (S.fatigue > 70 && !S.fl.drowsy) return say('아직 잠이 오지 않는다. 기력이 70 밑으로 내려가면 잘 수 있다.');
   const sp = sleepSpot(); if (!sp[0]) return say(sp[1]);
   if (sheetOpen) closeSheet(); if (talkOpen()) { $('talk').style.display = 'none'; TK = null; }
-  fade(sp[1], () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); lowT.f = 0; });
+  fade(sp[1], () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.fl.drowsy = 0; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); lowT.f = 0; });
 }
 let moodKey = '';
 const statOpen = () => $('stat').style.display === 'flex';
@@ -2282,7 +2415,7 @@ function dropItem(id) {                                 // 발밑에 내려놓�
 }
 function select(id, fresh) {
   sel = id; selFresh = !!fresh; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id], bg = BAGS[id], n = S.inv.filter(v => v === id).length;
-  const wr = WEARS[id], lab = note ? '읽기' : wr ? (wearing(id) ? '벗기' : wr[0] === 'shoe' || wr[0] === 'sock' ? '신기' : wr[0] === 'hand' ? '끼기' : wr[0] === 'head' ? '쓰기' : '입기') : it.base ? '이걸로 바꿔 들기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : bg ? (id === 'carrier' ? (S.bag === id ? '놓기' : '끌고 가기') : S.bag === id ? '벗기' : '메기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
+  const wr = WEARS[id], lab = note ? '읽기' : wr ? (wearing(id) ? '벗기' : wr[0] === 'shoe' || wr[0] === 'sock' ? '신기' : wr[0] === 'hand' ? '끼기' : wr[0] === 'head' ? '쓰기' : '입기') : it.base ? '이걸로 바꿔 들기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : bg ? (id === 'carrier' ? (S.bag === id ? '놓기' : '끌고 가기') : S.bag === id ? '벗기' : '메기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : ULAB[id] || '';
   detail(id, true, '', selFresh); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
   const db = $('dropb'); db.style.display = id === 'phone' || sheetObj ? 'none' : 'block'; db.textContent = n > 1 ? '1개 버리기' : '버리기';
   for (const c of $('ilist').children) if (c.dataset) c.classList.toggle('on', c.dataset.id === id && !!c.dataset.fresh === selFresh);
@@ -2417,7 +2550,7 @@ function drawFur(o) {
   else if (o.k === 'fridge') { box(x + 0.1, y + 0.1, x + 0.9, y + 0.9, 0, o.h, c); face(x + 0.9, y + 0.2, x + 0.9, y + 0.3, 0.3, 0.7, '#9aa0a6'); }
   else if (o.k === 'vend') { box(x + 0.05, y + 0.1, x + 0.95, y + 0.9, 0, o.h, c); face(x + 0.95, y + 0.2, x + 0.95, y + 0.8, 0.7, 1.7, '#e9dcc0'); }
   else if (o.k === 'elev') {                              // 벽에 박힌 문. 물건은 벽 칸에 있고 문은 벽 앞면(y + 1)에 붙는다
-    const fy = y + 1, off = S.fl.nopower;
+    const fy = y + 1, off = !PWH;
     face(x + 0.03, fy, x + 0.97, fy, 0, 2.3, '#565d65'); face(x + 0.09, fy, x + 0.5, fy, 0, 2.2, '#b4bbc1'); face(x + 0.5, fy, x + 0.91, fy, 0, 2.2, '#a6adb3'); face(x + 0.49, fy, x + 0.51, fy, 0, 2.2, '#5c6268');
     face(x + 0.09, fy, x + 0.91, fy, 0, 0.1, '#7b828a'); face(x + 0.13, fy, x + 0.46, fy, 0.25, 2.1, 'rgba(255,255,255,.1)');
     face(x + 0.28, fy, x + 0.72, fy, 2.33, 2.52, '#22262b'); face(x + 0.45, fy, x + 0.55, fy, 2.38, 2.47, off ? '#3a3f46' : '#e0802c');
@@ -2502,7 +2635,7 @@ function inTile(x, y, cached) {                         // 한 칸의 벽·문·
   }
   const o = IN.o[y * w + x]; if (o && !(cached && o.v === 'npc')) { const s = t === 2 ? stOf(x, y + 1) : stOf(x, y); if (s) { dimF = s === 1; drawFur(o); dimF = false; } }
 }
-function drawDrop(o) { dimF = stOf(o.x, o.y) === 1; if (o.body) { box(o.x + 0.12, o.y + 0.3, o.x + 0.88, o.y + 0.7, 0, 0.2, '#5d6658', '#6d7767'); box(o.x + 0.64, o.y + 0.36, o.x + 0.9, o.y + 0.64, 0, 0.24, '#a3b39c'); } else box(o.x + 0.3, o.y + 0.3, o.x + 0.7, o.y + 0.7, 0, 0.3, '#3b4034', '#4a503f'); dimF = false; }
+function drawDrop(o) { if (o.dev) { dimF = false; drawDev(o.dev, o.x + 0.5, o.y + 0.5); return; } dimF = stOf(o.x, o.y) === 1; if (o.body) { box(o.x + 0.12, o.y + 0.3, o.x + 0.88, o.y + 0.7, 0, 0.2, '#5d6658', '#6d7767'); box(o.x + 0.64, o.y + 0.36, o.x + 0.9, o.y + 0.64, 0, 0.24, '#a3b39c'); } else box(o.x + 0.3, o.y + 0.3, o.x + 0.7, o.y + 0.7, 0, 0.3, '#3b4034', '#4a503f'); dimF = false; }
 function inDiag(d) {                                    // 대각선 한 줄: 칸들, 그다음 내려놓은 것
   const w = IN.w, h = IN.h;
   for (let x = Math.max(0, d - h + 1); x <= Math.min(w - 1, d); x++) inTile(x, d - x, false);
@@ -2538,10 +2671,10 @@ function icSigs(c) {                                    // 칸마다 지금 상�
     if (t === 3) { const dr = IN.dmap[k]; v = Math.imul(v ^ hstr(dr.st + dr.n), 16777619); }
     const st = stOf(x, y); ICG[k] = st ? v : ~v; ICB[k] = Math.imul(v ^ (st + 77), 16777619); ICH[k] = has ? 1 : 0;   // 모양 쪽에는 '본 적 있나'만 넣는다(처음 보이면 그릴 게 늘어난다)
   }
-  for (const o of IN.drops) { const k = o.y * w + o.x, q = o.body ? 0x5bd1 : 0x3c6e; ICG[k] = Math.imul(ICG[k] ^ q, 16777619); ICB[k] = Math.imul(ICB[k] ^ q, 16777619); ICH[k] = 1; }
+  for (const o of IN.drops) { const k = o.y * w + o.x, q = o.dev ? 0x7000 + (o.dev.k === 'gen' ? 16 : 0) + (o.dev.on ? 1 : 0) : o.body ? 0x5bd1 : 0x3c6e; ICG[k] = Math.imul(ICG[k] ^ q, 16777619); ICB[k] = Math.imul(ICB[k] ^ q, 16777619); ICH[k] = 1; }
 }
 function icSig(c, k, A) {                               // 둘레 여덟 칸까지 섞는다. 벽은 둘레 시야를, 침대는 옆 칸을 보고 그리니까
-  if (!ICH[k]) return 1; const w = c.w, h = c.h, x = k % w, y = (k / w) | 0; let v = S.fl.nopower ? 29 : 23;
+  if (!ICH[k]) return 1; const w = c.w, h = c.h, x = k % w, y = (k / w) | 0; let v = PWH ? 23 : 29;
   for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; v = Math.imul(v ^ (X < 0 || Y < 0 || X >= w || Y >= h ? 0 : A[Y * w + X]), 16777619); }
   return v | 2;
 }
@@ -2682,7 +2815,7 @@ function plShow() {                                     // 선명한 겹에: 주
 }
 function drawIn() {
   Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
-  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++; skyNow(); LQ.length = LE.length = 0;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
+  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++; skyNow(); LQ.length = LE.length = 0; PWH = powerHere();   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
   aimCam();
   screen(); g.fillStyle = '#262a31'; g.fillRect(-4, -4, W + 8, H + 8);
   const w = IN.w, h = IN.h; computeVis();
@@ -3036,6 +3169,8 @@ function pmDraw() {
   for (const b of S.wd || []) { if (b.d === 2 && !b.seen) continue; const q = sc(b.x, b.y); x.fillStyle = '#3d5a80'; x.fillRect(q[0] - 3.5, q[1] - 3.5, 7, 7); if (s >= 0.5) label(b.d ? '내려놓은 물건' : '떨어진 가방', q[0], q[1] - 10, 10.5, '#2c4463'); }
   if (s >= 0.3) { const seen = {}; for (const r of mR) { if (!r.n || r.c < (s < 0.8 ? 3 : 2) || r.len < 60) continue; const k = r.n + '|' + Math.round((r.p[0] - r.p[1]) * s / 170) + '|' + Math.round((r.p[0] + r.p[1]) * s / 170); if (seen[k]) continue; const P2 = r.p, m = (P2.length >> 2) << 1, a = sc(P2[Math.max(0, m - 2)], P2[Math.max(1, m - 1)]), b = sc(P2[m], P2[m + 1]); if (m < 2) continue; const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.font = '600 10px Pretendard, sans-serif'; const tw = x.measureText(r.n).width; if (cx < 0 || cx > w || cy < 0 || cy > h || !free(cx, cy, tw * Math.abs(Math.cos(ang)) + 12, tw * Math.abs(Math.sin(ang)) + 12)) continue; seen[k] = 1; x.save(); x.translate(cx, cy); x.rotate(ang); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 3; x.strokeText(r.n, 0, 0); x.fillStyle = '#6b6658'; x.fillText(r.n, 0, 0); x.restore(); } }
   if (s >= 1.0) { let n = 0; for (const b of mB2) { if (n > 70) break; const nm = b.n && b !== TIP ? b.n : s >= 2 && b.shops && b.shops.length ? bshops(b)[0].n : null; if (!nm || (b.area < 150 && s < 2.4)) continue; const q = sc(b.cx, b.cy); if (label(nm, q[0], q[1], b.n ? 10.5 : 9.5, b.n ? '#4a4f57' : '#7a6a52', 0)) n++; } }
+  for (const r of [['rk1', 'lg1', '공학관E동', '진열장'], ['rk2', 'lg2', '체육관', '양궁부'], ['rk2', 'lg2', '학생회관', '동아리방', 'rk2b'], ['rk3', 'lg3', '종합교육관', '시설관리실']]) { if (!S.notes[r[0]] || S.fl[r[1]] || (r[4] && S.notes[r[4]])) continue; const b = M.blds.find(q => q.n === r[2]); if (!b) continue; const q = sc(b.cx, b.cy); x.strokeStyle = '#b0741a'; x.lineWidth = 2; x.beginPath(); x.arc(q[0], q[1], 7, 0, 7); x.stroke(); x.fillStyle = '#b0741a'; x.font = '800 9px Pretendard, sans-serif'; x.fillText('?', q[0], q[1] + 0.5); label(r[3], q[0], q[1] + 14, 10.5, '#7a4f10', 1); }   // 소문으로 들은 곳
+  for (const p of S.pins || []) { const q = sc(p[0], p[1]); x.fillStyle = '#e2b93b'; x.fillRect(q[0] - 5, q[1] - 5, 10, 10); x.strokeStyle = '#8a6a14'; x.lineWidth = 1; x.strokeRect(q[0] - 5, q[1] - 5, 10, 10); }
   if (S.fl.mapb) { x.strokeStyle = '#c8362b'; x.lineWidth = 2; for (const e of SPEC) { if (!e.veh || e.id.slice(0, 2) !== 'rb' || e.id.slice(-2) !== '_0') continue; const q = sc(e.x, e.y); x.beginPath(); x.moveTo(q[0] - 4, q[1] - 4); x.lineTo(q[0] + 4, q[1] + 4); x.moveTo(q[0] + 4, q[1] - 4); x.lineTo(q[0] - 4, q[1] + 4); x.stroke(); } }   // 안내 지도에 표시돼 있던 막힌 길
   if (s >= 1.4) for (const p of M.pois) { if (p.k !== 'bus') continue; const q = sc(p.x, p.y); if (q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue; x.fillStyle = '#3a5f8a'; x.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); }
   if (!has('lost')) { const a = pl.dir * Math.PI / 4, fx = Math.cos(a) - Math.sin(a), fy = Math.cos(a) + Math.sin(a), fl = Math.hypot(fx, fy) || 1;   // 내 위치와 바라보는 쪽
@@ -3126,7 +3261,7 @@ function act2(k) {
 function worldTick(dt) {
   if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt;
   const st = PLACES[0], ds = st ? Math.hypot(st.x - pl.x, st.y - pl.y) : 1500, want = S.fl.act1 ? Math.round(4 + 9 * (1 - Math.min(1, ds / 1500))) + (RIDE && VT[RIDE.t].noise > 6 && Math.abs(RS) > 2 ? 4 : 0) : 0, shell = RIDE && !VT[RIDE.t].open && RIDE.hp > 25;
-  if (LURE) { LURE.t -= dt; LURE.s = (LURE.s || 0) - dt; if (LURE.s <= 0) { LURE.s = LURE.al ? 0.5 : 0.35 + Math.random() * 0.5; const dd = Math.hypot(LURE.x - pl.x, LURE.y - pl.y); if (dd < 90) sfx(LURE.al ? 'alarm' : 'bang', clamp(1.2 - dd / 80, 0.15, 1)); for (const z of wz) if (Math.hypot(LURE.x - z.x, LURE.y - z.y) < 60) { z.st = 'chase'; z.mem = 3; } } if (LURE.t <= 0) LURE = null; }
+  if (LURE) { LURE.t -= dt; LURE.s = (LURE.s || 0) - dt; if (LURE.s <= 0) { LURE.s = LURE.al ? 0.5 : 0.35 + Math.random() * 0.5; const dd = Math.hypot(LURE.x - pl.x, LURE.y - pl.y); if (dd < 90 && !LURE.q) sfx(LURE.al ? 'alarm' : 'bang', clamp(1.2 - dd / 80, 0.15, 1)); for (const z of wz) if (Math.hypot(LURE.x - z.x, LURE.y - z.y) < (LURE.q ? 26 : 60)) { z.st = 'chase'; z.mem = 3; } } if (LURE.t <= 0) LURE = null; }
   wzT -= dt;
   if (wzT <= 0) { wzT = 1.2;
     for (let i = wz.length - 1; i >= 0; i--) if (Math.hypot(wz[i].x - pl.x, wz[i].y - pl.y) > 75) wz.splice(i, 1);
@@ -3139,7 +3274,7 @@ function worldTick(dt) {
     const dx = pl.x - z.x, dy = pl.y - z.y, d = Math.hypot(dx, dy);
     if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
     if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
-    if (d < 16 * SEEK) { z.st = 'chase'; z.mem = 7; if (d < 1.8 && !shell) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
+    if (d < 16 * SEEK * (performance.now() < scentEnd ? 0.12 : 1)) { z.st = 'chase'; z.mem = 7; if (d < 1.8 && !shell) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
     if (z.st === 'chase' && d < (shell ? 1.75 : RIDE ? 1.15 : 0.8)) { if (shell) { const h0 = RIDE.hp; RIDE.hp = Math.max(0, RIDE.hp - dt * 1.3); z.step += dt * 9; if (Math.random() < dt * 1.2) sfx('bang', 0.6); if (h0 > 25 && RIDE.hp <= 25) toast('창이 다 깨졌다. 이제 차 안도 안전하지 않다.', 3600); } else if (z.cd <= 0) zWind(z); continue; }
     let vx, vy, sp; if (z.st === 'chase') { const lu = LURE && d > 4 && Math.hypot(LURE.x - z.x, LURE.y - z.y) < 70 ? LURE : null; if (lu) { const lx = lu.x - z.x, ly = lu.y - z.y, ld = Math.hypot(lx, ly) || 1; if (ld < 1.8) { z.step += dt * 5; continue; } vx = lx / ld; vy = ly / ld; } else { vx = dx / d; vy = dy / d; } sp = 2.5; } else { z.wt -= dt; if (z.wt <= 0) { z.wt = 2 + Math.random() * 4; z.wa += (Math.random() - 0.5) * 2; } vx = Math.cos(z.wa); vy = Math.sin(z.wa); sp = 0.6; }
     const nx = z.x + vx * sp * dt, ny = z.y + vy * sp * dt, bad = (x, y) => !!insideBuilding(x, y) || blocked(x, y);
@@ -3420,7 +3555,7 @@ function radioPlay() { $('desc').textContent = '라디오: "' + RADIO[Math.min(g
 function horn() { const T = VT[RIDE.t]; if (T.open) { sfx('ui'); noise(pl.x, pl.y, 5, true); return; } sfx('horn'); noise(pl.x, pl.y, 30, true); }
 /* 주유기: 전기가 살아 있으면 그냥 나온다. 정전 뒤에는 수동 펌프로 탱크에서 퍼 올린다 */
 function pumpUse() {
-  const man = !!S.fl.nopower; if (man && S.inv.indexOf('handpump') < 0) return toast('전기가 나가서 주유기가 안 돈다. 수동 펌프가 있으면 지하 탱크에서 직접 퍼 올릴 수 있다. 주유소 안 보관함에 있을 것이다.', 5200);
+  const man = !powerAt(pl.x, pl.y); if (man && S.inv.indexOf('handpump') < 0) return toast('전기가 나가서 주유기가 안 돈다. 수동 펌프가 있으면 지하 탱크에서 직접 퍼 올릴 수 있다. 주유소 안 보관함에 있을 것이다.', 5200);
   const near = vehNear(pl.x, pl.y, 9, tmpV).filter(o => { const T = VT[o.t]; return !T.elec && !T.pedal && !T.fix && o.c !== 3 && o.f < T.tank - 1 && Math.hypot(o.x - pl.x, o.y - pl.y) < 9; }).sort((a, b) => Math.hypot(a.x - pl.x, a.y - pl.y) - Math.hypot(b.x - pl.x, b.y - pl.y));
   const can = S.inv.indexOf('jerry0') >= 0 || S.inv.indexOf('jerryh') >= 0, v = near.find(o => o.m) || (can ? null : near[0]);
   if (v) { sfx('pour'); noise(pl.x, pl.y, man ? 3 : 7, true); return startBusy(man ? 14 : 6, () => { v.f = VT[v.t].tank; vsave(v); sfx('pour'); toast(vname(v) + '에 기름을 가득 넣었다.'); logAdd('주유소에서 ' + vname(v) + '에 기름을 채웠다.'); if (!S.fl.fuel1) S.fl.fuel1 = 1; save(); }, 'pump', man ? '수동 펌프로 넣는 중' : '기름 넣는 중'); }
@@ -3457,7 +3592,8 @@ function vehSetup() {
   barProps();
 }
 function drawProp2(e) {                                 // 정류장, 신호등, 천막, 놀이터, 골대, 바리케이드
-  const x = e.x, y = e.y, k = e.pr, off = !!S.fl.nopower;
+  const x = e.x, y = e.y, k = e.pr, off = !powerAt(e.x, e.y);
+  if (k === 45 || k === 46) return drawDev(e.dev, x, y);
   if (SKY.dark > 0.4 && !off) { if (k === 32) lit(x, y, 5, '220,236,255', 0.65); else if (k === 33) lit(x, y, 3.5, '255,200,90', 0.3); }
   if (k === 32) { const a = e.lx ? 1.7 : 0.12, b = e.lx ? 0.12 : 1.7, c = e.lx ? 1.7 : 0.75, d = e.lx ? 0.75 : 1.7;
     for (const s of [-1, 1]) box(x + (e.lx ? s * 1.6 : -0.6) - 0.06, y + (e.lx ? -0.6 : s * 1.6) - 0.06, x + (e.lx ? s * 1.6 : -0.6) + 0.06, y + (e.lx ? -0.6 : s * 1.6) + 0.06, 0, 2.4, '#6f777d');
@@ -3491,7 +3627,7 @@ function drawProp2(e) {                                 // 정류장, 신호등,
   else if (k === 41) { box(x - 0.32, y - 0.28, x + 0.08, y + 0.12, 0, 0.36, '#e8e8e4'); box(x - 0.15, y + 0.18, x + 0.35, y + 0.62, 0, 0.42, '#b8946a'); box(x + 0.1, y - 0.1, x + 0.48, y + 0.28, 0, 0.3, '#3f7fb0'); }
 }
 function drawPump(e) {                                  // 주유소: 기둥 넷에 지붕, 그 밑에 주유기 둘
-  const x = e.x, y = e.y, off = !!S.fl.nopower; if (lampsOn()) lit(x, y, 11, '244,248,255', 0.95);
+  const x = e.x, y = e.y, off = !powerAt(e.x, e.y); if (lampAt(x, y)) lit(x, y, 11, '244,248,255', 0.95);
   for (const [dx, dy] of [[-2.6, -1.6], [2.6, -1.6], [-2.6, 1.6], [2.6, 1.6]]) box(x + dx - 0.14, y + dy - 0.14, x + dx + 0.14, y + dy + 0.14, 0, 4.2, '#d9d6cf');
   box(x - 2.4, y - 0.35, x + 2.4, y + 0.35, 0, 0.16, '#9aa0a2');
   for (const dx of [-1.3, 1.3]) { box(x + dx - 0.3, y - 0.22, x + dx + 0.3, y + 0.22, 0.16, 1.5, '#e9eaec'); face(x + dx - 0.24, y + 0.22, x + dx + 0.24, y + 0.22, 1.1, 1.5, off ? '#2b3038' : '#9fd6a8'); face(x + dx - 0.24, y + 0.22, x + dx + 0.24, y + 0.22, 0.5, 0.95, '#c8362b'); box(x + dx + 0.3, y - 0.05, x + dx + 0.38, y + 0.05, 0.7, 0.5, '#23262b'); }
@@ -3744,8 +3880,8 @@ function drawProp(e) {
   if (e.veh) return drawVeh(e); if (e.pr === 31) return drawPump(e); if (e.pr >= 32) return drawProp2(e);
   const x = e.x, y = e.y, lf = e.v * 10 % 1 < 0.5;
   if (e.pr === 20) { const lx = Math.abs(e.ux) > Math.abs(e.uy); box(x - 0.07, y - 0.07, x + 0.07, y + 0.07, 0, 3.3, '#7d858b'); box(lx ? x - 0.06 : x - 0.95, lx ? y - 0.95 : y - 0.06, lx ? x + 0.06 : x + 0.95, lx ? y + 0.95 : y + 0.06, 2.45, 0.8, e.col); signQ.push(e); return; }   // 길 안내 표지판
-  if (e.pr === 1 && lampsOn()) { lit(lf ? x - 0.82 : x + 0.82, y, 12, '255,214,150', 0.9); LE.push([lf ? x - 0.82 : x + 0.82, y, 5.1]); }
-  else if (e.pr === 2 && lampsOn()) { lit(x, y, 8, '226,236,255', 0.6); LE.push([x, y, 5.9]); }
+  if (e.pr === 1 && lampAt(x, y)) { lit(lf ? x - 0.82 : x + 0.82, y, 12, '255,214,150', 0.9); LE.push([lf ? x - 0.82 : x + 0.82, y, 5.1]); }
+  else if (e.pr === 2 && lampAt(x, y)) { lit(x, y, 8, '226,236,255', 0.6); LE.push([x, y, 5.9]); }
   if (e.pr === 1) { box(x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0, 5.2, '#6f777d'); box(lf ? x - 1 : x - 0.08, y - 0.07, lf ? x + 0.08 : x + 1, y + 0.07, 5.2, 0.12, '#5d656b'); box(lf ? x - 1.05 : x + 0.6, y - 0.14, lf ? x - 0.6 : x + 1.05, y + 0.14, 5.02, 0.16, '#f1e7b8'); }
   else if (e.pr === 2) { box(x - 0.13, y - 0.13, x + 0.13, y + 0.13, 0, 8, '#8a7f72'); box(x - 0.26, y - 0.26, x + 0.26, y + 0.26, 5.6, 0.75, '#9aa0a2'); box(x - 1.1, y - 0.07, x + 1.1, y + 0.07, 7.3, 0.12, '#6b6258'); }
   else if (e.pr === 3) { const lx = Math.abs(e.ux) > Math.abs(e.uy), a = lx ? 2.15 : 0.9, b2 = lx ? 0.9 : 2.15, col = ['#e9eaec', '#2b2f35', '#8d9297', '#b5332a', '#3a5f8a', '#d9d6cf'][Math.floor(e.v * 60) % 6];
@@ -3849,7 +3985,7 @@ function bfs(tx, ty, zo) {                              // 목적지에서 퍼�
     for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const k = nx + ny * w; if (D2[k] >= 0 || solidIn(nx, ny) || (zo && IN.safe && IN.safe[k])) continue; D2[k] = d; q.push(k); } }
   return D2;
 }
-function restoreDrops() { IN.drops = []; for (const d of S.drops) if ((d.f || 9) === S.floor) IN.drops.push({ k: 'drop', x: d.x, y: d.y, id: d.id, cont: 'drop', label: d.label, body: d.body }); }
+function restoreDrops() { IN.drops = []; for (const d of S.drops) if ((d.f || 9) === S.floor) IN.drops.push({ k: 'drop', x: d.x, y: d.y, id: d.id, cont: 'drop', label: d.label, body: d.body }); if (S.dev) for (const d of S.dev) if (d.f === S.floor) IN.drops.push({ k: 'drop', x: Math.floor(d.x), y: Math.floor(d.y), dev: d }); }
 function addDrop(x, y, label, items, body) {
   const tx = Math.floor(x), ty = Math.floor(y), id = 'drop:' + S.seed + ':' + S.drops.length + ':' + ((gameDay * 1440 + gameMin) | 0);
   S.conts[id] = items; S.drops.push({ x: tx, y: ty, id, label, body: body ? 1 : 0, f: S.floor }); restoreDrops();
@@ -3874,9 +4010,13 @@ function noise(x, y, r, show) {                         // 소리: 벽 너머로
   if (show) fx.push({ x, y, r, t: 0, a: 0.5 });
   for (const z of zoms) { const d = Math.hypot(z.x - x, z.y - y); if (d < (losT(x, y, z.x, z.y) ? r : r * 0.55) && z.st !== 'chase') { z.st = 'inv'; z.slow = 0; z.tx = Math.floor(x); z.ty = Math.floor(y); zf.delete(z); } }
 }
-const WEAP = { axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5], guitar: [24, 0.9], stand: [20, 0.7], umbrella: [16, 0.6], cutter: [12, 0.4], driver: [15, 0.45] };   // [피해, 다음 공격까지]
-const WDUR = { axe: 70, bat: 45, hammer: 80, pipe: 90, crowbar: 120, shovel: 60, cue: 12, baton: 100, dumbbell: 150, ext: 40, golfclub: 25, wrench: 110, pan: 50, knife: 30, scissors: 18, guitar: 6, stand: 10, umbrella: 14, cutter: 10, driver: 40 };   // 몇 번 치면 망가지나
-const WHIT = { knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
+const WEAP = { katana: [92, 0.5], chainsaw: [130, 0.4], bokken: [36, 0.55], sickle: [38, 0.5], pickaxe: [60, 1.1], cleaver: [34, 0.48], lumber: [30, 0.75], nailbat: [58, 0.85], spear: [50, 0.6], axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5], guitar: [24, 0.9], stand: [20, 0.7], umbrella: [16, 0.6], cutter: [12, 0.4], driver: [15, 0.45] };   // [피해, 다음 공격까지]
+const WDUR = { katana: 180, chainsaw: 60, bokken: 70, sickle: 45, pickaxe: 70, cleaver: 55, lumber: 25, nailbat: 50, spear: 35, axe: 70, bat: 45, hammer: 80, pipe: 90, crowbar: 120, shovel: 60, cue: 12, baton: 100, dumbbell: 150, ext: 40, golfclub: 25, wrench: 110, pan: 50, knife: 30, scissors: 18, guitar: 6, stand: 10, umbrella: 14, cutter: 10, driver: 40 };   // 몇 번 치면 망가지나
+QUESTS.push(['s', '사무라이 교수의 칼', '공학관 E동 4층 교수 연구실 진열장. 열쇠는 E동 1층 조교 책상에 있다고 한다.', () => S.notes.rk1, () => S.fl.lg1, 0, '교수 연구실 진열장을 열었다.'],
+  ['s', '양궁부 장비', '체육관 2층 장비실 캐비닛. 번호는 학생회관 3층 동아리방 책상에 적혀 있다고 한다.', () => S.notes.rk2, () => S.fl.lg2, 0, '양궁부 캐비닛을 열었다.'],
+  ['s', '조경 반장의 엔진톱', '종합교육관 1층 시설관리실 공구 선반.', () => S.notes.rk3, () => S.fl.lg3, 0, '시설관리실에서 엔진톱을 찾았다.']);
+const WNOISE = { chainsaw: 22 };   // 휘두를 때 나는 소리(없으면 5.5)
+const WHIT = { katana: 'hitBlade', chainsaw: 'hitBlade', sickle: 'hitBlade', cleaver: 'hitBlade', spear: 'hitBlade', bokken: 'hitWood', lumber: 'hitWood', knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
 const eqOf = () => (S.eq && S.inv.indexOf(S.eq) >= 0 ? S.eq : null);
 const durOf = id => (S.du && S.du[id] != null ? S.du[id] : WDUR[id]);          // 같은 종류가 여러 개여도 쓰던 것 하나의 내구만 따로 센다
 const ammoOf = id => S.inv.filter(v => v === RANGED[id][0]).length;
@@ -3935,7 +4075,7 @@ function atkPress() {                                   // 공격 버튼: 노릴
 }
 function attack(z) {                                    // 휘두르면 앞쪽에 몰려 있는 것들이 같이 맞는다: 긴 것과 맨손 밀치기는 셋까지, 짧은 것은 둘까지
   if (atkCd > 0) return; const e = eqOf(), wp = e && WEAP[e] ? e : null, dmg = Math.round((wp ? WEAP[wp][0] : 6 + (wearing('gloves') ? 3 : 0)) * (has('brawl') ? 1.15 : 1)); atkCd = wp ? WEAP[wp][1] : 0.7;
-  const long = wp && WVIS[wp] && WVIS[wp][0] === 'long', cap = !wp || long ? 3 : 2, reach = long ? 2.05 : 1.9, inW = S.scene === 'world', A = inW ? wz : zoms;
+  const long = wp && WVIS[wp] && WVIS[wp][0] === 'long', cap = !wp || long ? 3 : 2, reach = wp === 'spear' ? 2.6 : long ? 2.05 : 1.9, inW = S.scene === 'world', A = inW ? wz : zoms;
   let fx0 = z.x - pl.x, fy0 = z.y - pl.y; const l0 = Math.hypot(fx0, fy0) || 1; fx0 /= l0; fy0 /= l0; pl.dir = dir8(fx0, fy0);
   const more = []; for (const o of A) { if (o === z) continue; const ox = o.x - pl.x, oy = o.y - pl.y, od = Math.hypot(ox, oy); if (od < reach && ((ox * fx0 + oy * fy0) / (od || 1) > 0.45 || Math.hypot(o.x - z.x, o.y - z.y) < 0.9) && (inW || losT(pl.x, pl.y, o.x, o.y))) more.push([od, o]); }
   more.sort((p, q) => p[0] - q[0]); const hit = [z].concat(more.slice(0, cap - 1).map(p => p[1]));
@@ -3945,7 +4085,7 @@ function attack(z) {                                    // 휘두르면 앞쪽�
     if (!t.mh) t.mh = Math.max(100, t.hp); t.hb = 3; t.wu = 0;                                        // 맞으면 덮치려던 동작이 끊긴다
     t.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); t.hp -= dmg; t.st = 'chase'; t.mem = 8; marks.push({ x: t.x, y: t.y, t0: performance.now(), txt: '-' + dmg });
   }
-  S.fatigue = clamp100(S.fatigue - (wp ? 0.5 : 0.3) - (hit.length - 1) * 0.15); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
+  S.fatigue = clamp100(S.fatigue - (wp ? 0.5 : 0.3) - (hit.length - 1) * 0.15); noise(pl.x, pl.y, wp ? WNOISE[wp] || 5.5 : 3.5, true); if (wp === 'chainsaw') sfx('engine', 1);
   swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove');
   if (wp) wear(wp);
   for (const t of hit) zfin(t);
@@ -4012,7 +4152,7 @@ function zomTick(dt) {
   for (const z of zoms) {
     if (z.at > 0) z.at -= dt; if (z.hb > 0) z.hb -= dt;
     if (z.stun > 0) { z.stun -= dt; z.wu = 0; continue; } if (z.cd > 0) z.cd -= dt;
-    const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = !psafe && d < 10 * SEEK && losT(z.x, z.y, pl.x, pl.y);
+    const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = !psafe && d < 10 * SEEK * (performance.now() < scentEnd ? 0.12 : 1) && losT(z.x, z.y, pl.x, pl.y);
     if (psafe) { z.wu = 0; if (z.st === 'chase') { z.st = 'idle'; z.mem = 0; z.wt = 0.5 + Math.random(); } }   // 안전지대에 들어가면 쫓던 것도 놓친다
     if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
     if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
@@ -4439,7 +4579,7 @@ function nextStory() {
 }
 $('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
 function newGame() {
-  S.lt = null; S.chg = { flash: 100, elight: 100 }; lastPh = null;
+  S.lt = null; S.chg = { flash: 100, elight: 100 }; lastPh = null; S.dev = []; S.cnd = []; S.genF = 0; S.ul = {}; S.pins = [];
   S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.wear = {}; S.wearOff = {}; S.wearM = 0; S.bag = null; S.bagM = 0; S.bagOff = 0; PACK = [0.075, 0.2]; S.rdS = 0; S.rdN = 0; S.q = {}; S.met = {}; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0; S.veh = {}; S.keys = {}; S.ride = null; S.wd = []; vehReset();
   gameMin = 520; gameDay = 0; applyLook(); buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; pl.dir = 1;
   $('start').style.display = 'none'; storyI = 0; showStory();

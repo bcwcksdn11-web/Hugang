@@ -65,15 +65,18 @@ const optSave = () => { try { localStorage.setItem('hugang-opt', JSON.stringify(
 const AU = { c: null, out: null, nb: null };
 function auOn() {
   if (!OPT.snd) return null;
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) { /* 사파리 전용. 무음 스위치가 켜져 있어도 소리가 나게 한다 */ }
   if (!AU.c) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; try { AU.c = new AC(); } catch (e) { return null; }
     AU.out = AU.c.createGain(); AU.out.gain.value = 0.6; AU.out.connect(AU.c.destination);
     const n = AU.c.sampleRate, b = AU.c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; AU.nb = b;
   }
-  if (AU.c.state === 'suspended') AU.c.resume();
+  if (AU.c.state !== 'running') { try { const pr = AU.c.resume(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { /* 다음 손가락에 다시 */ } }   // suspended, interrupted 둘 다
+  if (!AU.un) { try { const s = AU.c.createBufferSource(); s.buffer = AU.c.createBuffer(1, 1, 22050); s.connect(AU.c.destination); s.start(0); if (AU.c.state === 'running') AU.un = 1; } catch (e) { /* 무시 */ } }
   return AU.c;
 }
-window.addEventListener('pointerdown', auOn, true); window.addEventListener('keydown', auOn, true);
+for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown']) window.addEventListener(ev, auOn, true);   // 아이폰은 손가락을 뗄 때(touchend, click)만 소리를 풀어 준다
+document.addEventListener('visibilitychange', () => { if (!document.hidden && AU.c && AU.c.state !== 'running') { try { AU.c.resume().catch(() => {}); } catch (e) { /* 무시 */ } } });
 function tone(type, f0, f1, dur, vol, at, lp) {
   const c = AU.c; if (!c) return; const t = c.currentTime + (at || 0), o = c.createOscillator(), gn = c.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
@@ -788,7 +791,9 @@ $('mapc').addEventListener('click', e => {
 
 /* ---------- 물건 ----------
    이름은 상표 없이 종류로만 쓴다. 무게는 kg. */
-const ITEMS = {};
+const ITEMS = new Proxy({}, { get(t, k) {              // 'ext~12' = 내구 12 남은 쓰던 소화기. 필요할 때 만들어 준다
+  if (typeof k === 'string' && t[k] === undefined) { const i = k.indexOf('~'), b = i > 0 ? t[k.slice(0, i)] : null; if (b) t[k] = Object.assign({}, b, { id: k, n: b.n + ' (쓰던 것)', base: b.id, dur: +k.slice(i + 1) || 1 }); }
+  return t[k]; } });
 `cupramen|컵라면|식량|0.11|뜨거운 물만 있으면 된다.
 ramen|봉지라면|식량|0.12|끓일 방법이 있어야 한다. 부숴 먹어도 된다.
 rice|즉석밥|식량|0.21|데우지 않아도 먹을 수는 있다.
@@ -1054,7 +1059,7 @@ function lootOf(o) {
 /* ---------- 실내: TIP 생활관 9층 ----------
    한 칸이 1m. 층 구조는 실제 도면이 아니라 "가운데 복도 양쪽으로 호실"이라는 일반적인 기숙사 배치로 짠 것 */
 const FUR = {
-  bedh: { n: '침대', h: 0.5, c: '#d8d2c4', cont: 'bed', label: '침대 밑' }, bedf: { n: '침대', h: 0.5, c: '#d8d2c4' },
+  bedh: { n: '침대', h: 0.5, c: '#d8d2c4', cont: 'bed', label: '침대 밑' }, bedf: { n: '침대', h: 0.5, c: '#d8d2c4', act: '침대에 누워서 자기' },
   desk: { n: '책상', h: 0.75, c: '#b08a5f', cont: 'desk', label: '책상 서랍' },
   closet: { n: '옷장', h: 1.9, c: '#c9b28f', cont: 'closet', label: '옷장' },
   shoe: { n: '신발장', h: 0.9, c: '#a9a59c', cont: 'shoe', label: '신발장' },
@@ -1063,7 +1068,7 @@ const FUR = {
   lshelf: { n: '선반', h: 1.6, c: '#9aa0a6', cont: 'lshelf', label: '세탁실 선반' },
   counter: { n: '수납장', h: 0.9, c: '#c8c2b4', cont: 'counter', label: '수납장' },
   table: { n: '테이블', h: 0.72, c: '#cdbd9d', cont: 'table', label: '테이블 위' },
-  sofa: { n: '소파', h: 0.45, c: '#6f7f8c' },
+  sofa: { n: '소파', h: 0.45, c: '#6f7f8c', act: '소파에 누워서 자기' },
   water: { n: '정수기', h: 1.15, c: '#dfe3e6', act: '물 받기' },
   vend: { n: '자판기', h: 1.9, c: '#a8452f', act: '살펴보기' },
   books: { n: '책장', h: 1.9, c: '#8f7352', cont: 'books', label: '책장' },
@@ -1420,7 +1425,7 @@ function buildFloor() {
     else if (type === 'cvs') { for (let c = 0; c < 3; c++) P('fridge', c, 0, { label: '음료 냉장고' }); P('counter', 8, 0, { label: '계산대' }); for (const c of [3, 4, 5, 6]) P('counter', c, 2, { label: '진열대' }); P('counter', 5, 0, { label: '진열대' }); P('counter', 6, 0, { label: '진열대' }); }
     else if (type === 'cafe') { P('counter', 0, 0, { label: '카페 카운터' }); P('counter', 1, 0, { label: '쇼케이스' }); P('fridge', 3, 0, { label: '카페 냉장고' }); P('table', 3, 3); }
     else if (type === 'book') { for (let c = 0; c < 4; c++) P('books', c, 0, { label: '서가' }); P('counter', 3, 2, { label: '문구 진열대' }); P('counter', 3, 3, { label: '문구 진열대' }); }
-    else if (type === 'health') { P('closet', 0, 0, { label: '약품장' }); P('closet', 1, 0, { label: '약품장' }); P('bedh', 3, 0, { cont: null, label: null }); P('bedf', 3, 1); P('desk', 0, 2, { label: '상담 책상' }); }
+    else if (type === 'health') { P('closet', 0, 0, { label: '약품장' }); P('closet', 1, 0, { label: '약품장' }); P('bedh', 3, 0, { cont: null, label: null, act: '침대에 누워서 자기' }); P('bedf', 3, 1); P('desk', 0, 2, { label: '상담 책상' }); }
     else if (type === 'bank') { P('counter', 0, 1, { label: '창구' }); P('counter', 1, 1, { label: '창구' }); P('counter', 2, 1, { label: '창구' }); P('vend', 3, 3, { n: '현금인출기', act: '현금인출기 살펴보기', k2: 'atm' }); }
     else if (type === 'lobby') { for (const c of [2, 3, 4]) P('counter', c, 2, { label: '안내데스크' }); P('exit', 6, 0); P('exit', 7, 0); for (const c of [10, 11, 12]) P('sofa', c, 1); P('prop', 0, 0, { v: 'plant', h: 1.3, c: '#55724f' }); P('prop', 13, 0, { v: 'plant', h: 1.3, c: '#55724f' }); P('table', 11, 3); }
     else if (type === 'gym') { for (const c of [0, 1, 2, 3, 4]) P('prop', c, 0, { v: 'tread', h: 0.25, c: '#3a3d42', n: '러닝머신' }); for (const r of [0, 1, 2]) P('lshelf', 13, r, { label: '덤벨 거치대' }); P('table', 7, 2, { n: '벤치', cont: null }); P('table', 9, 2, { n: '벤치', cont: null }); P('water', 11, 0); P('lshelf', 6, 0, { label: '사물함' }); P('lshelf', 7, 0, { label: '사물함' }); }
@@ -1612,7 +1617,7 @@ function iconGrid(def) {
   return G;
 }
 function iconPx(id) {                                   // 16×16 RGBA. 오른쪽·아래 가장자리는 살짝 어둡게, 바깥엔 테두리
-  const it = ITEMS[id], def = id.slice(0, 2) === 'n:' ? 'paper #f1e9d2 #8d8676' : IDEF[id] || ICAT[it && it.c] || ICAT['잡화'], G = iconGrid(def), D = new Uint8ClampedArray(1024), at = (x, y) => (x < 0 || y < 0 || x > 15 || y > 15 ? undefined : G[y * 16 + x]);
+  const it = ITEMS[id], def = id.slice(0, 2) === 'n:' ? 'paper #f1e9d2 #8d8676' : IDEF[it && it.base ? it.base : id] || ICAT[it && it.c] || ICAT['잡화'], G = iconGrid(def), D = new Uint8ClampedArray(1024), at = (x, y) => (x < 0 || y < 0 || x > 15 || y > 15 ? undefined : G[y * 16 + x]);
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
     const c = G[y * 16 + x], k = (y * 16 + x) * 4;
     if (c) { const v = parseInt(c.slice(1), 16), sh = !at(x + 1, y) || !at(x, y + 1) ? 0.8 : !at(x - 1, y) && !at(x, y - 1) ? 1.12 : 1; D[k] = Math.min(255, ((v >> 16) & 255) * sh); D[k + 1] = Math.min(255, ((v >> 8) & 255) * sh); D[k + 2] = Math.min(255, (v & 255) * sh); D[k + 3] = 255; }
@@ -1631,7 +1636,7 @@ function findTarget() {
     {
     for (const o of IN.drops) { if (!S.conts[o.id] || !S.conts[o.id].length) continue; const d = sc(o.x + 0.5, o.y + 0.5);   // 다 턴 것은 더 잡히지 않는다
       if (d < bd && visNear(o.x, o.y)) { bd = d; target = { o, label: o.label + ' 뒤지기' }; } }
-    for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, o.y)) continue; const d = sc(o.x + 0.5, o.y + 0.5) - (o.v === 'npc' ? 0.4 : 0); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }   // 사람은 옆 서랍보다 먼저 잡힌다
+    for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, o.y)) continue; const slp = o.k === 'sofa' || o.k === 'bedf' || (o.k === 'bedh' && !o.cont); if (slp && S.fatigue > 70) continue; const d = sc(o.x + 0.5, o.y + 0.5) - (o.v === 'npc' ? 0.4 : 0) + (slp ? 0.3 : 0); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }   // 사람은 옆 서랍보다 먼저 잡힌다
     for (const dr of IN.doors) { if (dr.st === 'open') continue; const d = sc(dr.x + 0.5, dr.y + 0.5); if (d < bd) { bd = d; target = { door: dr, label: dr.n + ' 문 열기' }; } }
     }
   } else if (S.scene === 'world' && TIP) {
@@ -1676,6 +1681,7 @@ function act() {
   else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } scanInv(); if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast(T.wd.d === 2 ? '쓸 만한 걸 챙겼다.' : T.wd.d ? '다시 챙겼다.' : '가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
   else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
   else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
+  else if (T.o.k === 'sofa' || T.o.k === 'bedf' || (T.o.k === 'bedh' && !T.o.cont)) sleep();
   else if (T.o.k === 'stairs') goStairs(T.o.dir);
   else if (T.o.k === 'exit' && out(S.floor)) fade(fname(S.floor) + '에서 나왔다.', () => { S.scene = 'world'; pl.x = camX = S.wx; pl.y = camY = S.wy; wz.length = 0; });
   else if (T.o.k2 === 'gen' || T.o.k2 === 'track' || T.o.k2 === 'train') act2(T.o.k2);
@@ -1708,12 +1714,18 @@ function needs(dm) {                                    // dm: 지나간 게임 
   const fr = (run ? 4 + 5 * (has('rider') ? 0.6 : 1) * (has('smoke') ? 1.5 : 1) : 4) * (has('dawn') ? 0.75 : 1) * (has('sleepy') ? 1.3 : 1);
   S.hunger = clamp100(S.hunger - dm * 3 * (has('glutton') ? 1.3 : 1) / 60); S.thirst = clamp100(S.thirst - dm * 5 * (has('solo') ? 0.8 : 1) * (has('dry') ? 1.3 : 1) / 60); S.fatigue = clamp100(S.fatigue - dm * fr / 60);
   if (S.infHold > 0) S.infHold -= dm; else if (S.inf > 0) S.inf = Math.min(100, S.inf + dm * 2 / 60);   // 감염은 한 번 시작되면 스스로 자란다
+  lowTips();
   if (fading) return;
   if (S.inf >= 100) return die('turn'); if (S.hp <= 0) return die('hp');   // 회복보다 먼저 본다: 0이 된 체력이 회복으로 되살아나면 안 된다
   if (S.hunger > 40 && S.thirst > 40 && S.hp < 100) S.hp = Math.min(100, S.hp + dm * (has('aid') ? 4 : 2) / 60);
   if ((S.hunger <= 0 || S.thirst <= 0 || S.fatigue <= 0) && !collapsing) collapse();
 }
 let collapsing = false;
+const lowT = {};
+function lowTips() {                                    // 처음 떨어질 때 한 번씩 뭘 하면 되는지 알려 준다
+  for (const [k, v, a, b] of [['f', S.fatigue, '졸리다. 침대나 소파 옆에 서면 눕기가 뜬다. 자면 기력이 다 찬다.', '눈이 감긴다. 이제 달리지도 못한다. 바닥나면 그 자리에서 뻗는다. 누울 데를 찾자.'], ['h', S.hunger, '배가 고프다. 가방에서 먹을 걸 눌러서 먹자.', '배가 너무 고파서 걸음이 느려진다.'], ['t', S.thirst, '목이 마르다. 가방에서 마실 걸 눌러서 마시자.', '목이 타서 걸음이 느려진다.']]) {
+    const lv = v < 15 ? 2 : v < 35 ? 1 : 0; if (lv > (lowT[k] || 0) && started && !fading && !collapsing) toast(lv === 2 ? b : a, 4200); lowT[k] = lv; }
+}
 function collapse() {                                   // 한계에 닿으면 쓰러진다. 감염과 죽음은 좀비와 함께 붙는다
   collapsing = true; closeSheet(); const why = S.thirst <= 0 ? '목이 너무 말라서' : S.hunger <= 0 ? '배가 너무 고파서' : '너무 졸려서';
   fade(why + ' 그대로 뻗었다. 눈 떠 보니 몇 시간이 지나 있다.', () => { passTime(360); S.hunger = Math.max(S.hunger, 12); S.thirst = Math.max(S.thirst, 12); S.fatigue = Math.max(S.fatigue, 45); collapsing = false; });
@@ -1723,6 +1735,7 @@ const MED = { painkiller: 360, coldmed: 240 };          // 해열제는 감염�
 function useItem(id) {
   const i = S.inv.indexOf(id); if (i < 0) return;
   if (id.slice(0, 2) === 'n:') { readNote(id.slice(2)); return; }
+  if (ITEMS[id].base) { const b = ITEMS[id].base, j = S.inv.indexOf(b); if (j >= 0 && S.du && S.du[b] != null) S.inv[j] = b + '~' + S.du[b]; if (!S.du) S.du = {}; S.du[b] = ITEMS[id].dur; S.inv[S.inv.indexOf(id)] = b; S.eq = b; S.eqOff = 0; S.eqM = 1; sfx('equip'); save(); renderSheet(); select(b); $('desc').textContent = eul(ITEMS[b].n) + ' 바꿔 들었다. ' + wstat(b) + '.'; return; }
   if (BAGS[id]) { if (S.bag === id) { bagSet(null, true); S.bagOff = 1; } else { bagSet(id, true); S.bagM = 1; S.bagOff = 0; } sfx('equip'); save(); renderSheet(); select(id); const w = invWeight(); $('desc').textContent = S.bag === id ? eul(it0(id)) + (id === 'carrier' ? ' 끌고 간다. 바퀴 소리가 난다. ' : ' 멨다. ') + '이제 ' + carry() + 'kg까지 든다.' : eul(it0(id)) + (id === 'carrier' ? ' 놓았다. ' : ' 벗었다. ') + carry() + 'kg까지 든다.' + (w > carry() ? ' 지금 짐이 넘쳐서 걸음이 느려진다.' : ''); return; }
   if (WEAP[id] || RANGED[id]) { equip(id); renderSheet(); select(id); $('desc').textContent = S.eq === id ? eul(ITEMS[id].n) + ' 손에 들었다. ' + wstat(id) + '.' : eul(ITEMS[id].n) + ' 가방에 넣었다.'; return; }
   if (id === 'sample') {
@@ -1738,9 +1751,20 @@ function useItem(id) {
   S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1]); S.fatigue = clamp100(S.fatigue + f[2]);
   sel = null; renderSheet(); $('desc').textContent = f[4] || (eul(ITEMS[id].n) + (ITEMS[id].c === '음료' ? ' 마셨다.' : ' 먹었다.')); save();
 }
+function sleepSpot() {                                  // 지금 선 곳에서 잘 수 있나: [되나, 한마디]
+  if (S.scene !== 'in') return [0, '밖에서는 못 잔다.'];
+  const w = IN.w, k = Math.floor(pl.x) + Math.floor(pl.y) * w;
+  if (IN.safe && IN.safe[k]) return [1, '사람들 옆에서 눈을 붙였다.'];
+  if (IN.room[k] === 'home') return [1, '문 잠그고 잤다.'];
+  const F = bfs(Math.floor(pl.x), Math.floor(pl.y), 1); for (const z of zoms) { const d = F[Math.floor(z.x) + Math.floor(z.y) * w]; if (d >= 0 && d < 16) return [0, '가까이에 감염자가 돌아다녀서 못 잔다. 문을 닫거나 먼저 치워야 한다.']; }
+  return [1, '문 닫고 잤다.'];
+}
 function sleep() {
-  if (S.fatigue > 70) { $('desc').textContent = '아직 잠이 오지 않는다.'; return; }
-  closeSheet(); fade('문 잠그고 잤다.', () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); });
+  const say = t => { if (sheetOpen) { $('desc').textContent = t; $('dnm').textContent = ''; $('dchips').textContent = ''; $('dpic').style.display = 'none'; } else toast(t, 3000); };
+  if (S.fatigue > 70) return say('아직 잠이 오지 않는다. 기력이 70 밑으로 내려가면 잘 수 있다.');
+  const sp = sleepSpot(); if (!sp[0]) return say(sp[1]);
+  if (sheetOpen) closeSheet(); if (talkOpen()) { $('talk').style.display = 'none'; TK = null; }
+  fade(sp[1], () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); lowT.f = 0; });
 }
 let moodKey = '';
 const statOpen = () => $('stat').style.display === 'flex';
@@ -1756,11 +1780,17 @@ function moodList() {
   if (invWeight() > carry() * 0.8) L.push([invWeight() > carry() ? '짐이 넘친다' : '짐이 무겁다', invWeight() > carry()]);
   return L;
 }
+function barCaps() {                                    // 막대마다 한 줄: 뭘 하면 차는지
+  return [S.hp >= 100 ? '' : S.hunger > 40 && S.thirst > 40 ? '천천히 돌아오는 중이다' : '배부름과 수분이 둘 다 40을 넘어야 돌아온다',
+    '먹으면 찬다. 바닥나면 쓰러진다', '마시면 찬다. 빈 페트병은 정수기에서 채운다',
+    S.fatigue < 15 ? '지금은 못 달린다. 침대나 소파 옆에 서면 눕기가 뜬다' : S.fatigue > 70 ? '70 밑으로 내려가면 침대나 소파 옆에서 눕기가 뜬다' : '침대나 소파 옆에 서면 눕기가 뜬다. 자면 다 찬다',
+    '해열제는 잠깐 멈추고, 치료제는 없앤다'];
+}
 function renderStat() {                                 // 내 상태 창
   $('stn').textContent = S.ch.name; $('sts').textContent = MAJORS[S.ch.mj] + ' 3학년 · ' + (S.deaths + 1) + '번째 학생 · 3월 ' + (2 + gameDay) + '일';
   const L = $('stl'), R = $('str'); L.textContent = ''; R.textContent = '';
-  const bar = (n, v, bad) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; L.appendChild(d); };
-  bar('체력', S.hp); bar('배부름', S.hunger); bar('수분', S.thirst); bar('기력', S.fatigue); if (S.inf > 0) bar('감염', S.inf, 1);
+  const bar = (n, v, bad, cap) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em><small></small>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; d.children[3].textContent = cap || ''; L.appendChild(d); };
+  { const C = barCaps(); bar('체력', S.hp, 0, C[0]); bar('배부름', S.hunger, 0, C[1]); bar('수분', S.thirst, 0, C[2]); bar('기력', S.fatigue, 0, C[3]); if (S.inf > 0) bar('감염', S.inf, 1, C[4]); }
   const M0 = moodList(), tg = document.createElement('div'); tg.className = 'tags'; if (!M0.length) M0.push(['지금은 괜찮다', false]); for (const [t, bad] of M0) { const s = document.createElement('span'); s.textContent = t; if (bad) s.className = 'bad'; tg.appendChild(s); } L.appendChild(tg);
   const row = (h, t, neg) => { const d = document.createElement('div'); d.className = neg ? 'pr neg' : 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; d.append(s, p); R.appendChild(d); };
   const e = eqOf(), bg = bagOf(), w = invWeight();
@@ -1777,19 +1807,27 @@ function moods() {                                      // 문제가 있을 때�
 }
 
 /* ---------- 가방과 보관함 화면 ---------- */
-let sel = null;
-function dropItem(id) {                                 // 발밑에 내려놓는다. 없어지는 게 아니라 그 자리에 남는다
-  const i = S.inv.indexOf(id); if (i < 0 || id === 'phone') return; S.inv.splice(i, 1);
-  if (S.scene === 'in') { const tx = Math.floor(pl.x), ty = Math.floor(pl.y), d = S.drops.find(q => (q.f || 9) === S.floor && q.x === tx && q.y === ty && q.label === '내려놓은 물건' && S.conts[q.id]); if (d) S.conts[d.id].push(id); else addDrop(pl.x, pl.y, '내려놓은 물건', [id]); }
-  else { if (!S.wd) S.wd = []; const b = S.wd.find(q => q.d && Math.hypot(q.x - pl.x, q.y - pl.y) < 1.5); if (b) b.L.push(id); else S.wd.push({ x: pl.x, y: pl.y, L: [id], d: 1 }); }
-  sfx('put'); syncEqQuiet(); renderSheet(); if (S.inv.indexOf(id) >= 0) select(id); $('desc').textContent = eul(ITEMS[id].n) + ' 발밑에 내려놨다.';
+let sel = null, selFresh = false;
+function takeOut(id, fresh) {                           // 가방에서 하나 꺼낸다. 쓰던 무기는 닳은 채로 나간다
+  const i = S.inv.indexOf(id); if (i < 0) return null; S.inv.splice(i, 1);
+  if (WDUR[id] && S.du && S.du[id] != null && (!fresh || S.inv.indexOf(id) < 0)) { const k = id + '~' + S.du[id]; delete S.du[id]; return k; }
+  return id;
 }
-function select(id) {
-  sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id], bg = BAGS[id], n = S.inv.filter(v => v === id).length;
-  const lab = note ? '읽기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : bg ? (id === 'carrier' ? (S.bag === id ? '놓기' : '끌고 가기') : S.bag === id ? '벗기' : '메기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
-  detail(id, true); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
+function normWorn() {                                   // 주운 쓰던 무기: 같은 종류에 쓰던 게 없으면 그게 쓰던 것이 된다
+  for (let i = 0; i < S.inv.length; i++) { const it = ITEMS[S.inv[i]]; if (it && it.base && !(S.du && S.du[it.base] != null)) { if (!S.du) S.du = {}; S.du[it.base] = it.dur; S.inv[i] = it.base; } }
+}
+function dropItem(id) {                                 // 발밑에 내려놓는다. 없어지는 게 아니라 그 자리에 남는다
+  if (id === 'phone') return; const out = takeOut(id, selFresh); if (!out) return;
+  if (S.scene === 'in') { const tx = Math.floor(pl.x), ty = Math.floor(pl.y), d = S.drops.find(q => (q.f || 9) === S.floor && q.x === tx && q.y === ty && q.label === '내려놓은 물건' && S.conts[q.id]); if (d) S.conts[d.id].push(out); else addDrop(pl.x, pl.y, '내려놓은 물건', [out]); }
+  else { if (!S.wd) S.wd = []; const b = S.wd.find(q => q.d && Math.hypot(q.x - pl.x, q.y - pl.y) < 1.5); if (b) b.L.push(out); else S.wd.push({ x: pl.x, y: pl.y, L: [out], d: 1 }); }
+  sfx('put'); syncEqQuiet(); renderSheet(); if (S.inv.indexOf(id) >= 0) select(id); $('desc').textContent = eul(ITEMS[out].n) + ' 발밑에 내려놨다.';
+}
+function select(id, fresh) {
+  sel = id; selFresh = !!fresh; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id], bg = BAGS[id], n = S.inv.filter(v => v === id).length;
+  const lab = note ? '읽기' : it.base ? '이걸로 바꿔 들기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : bg ? (id === 'carrier' ? (S.bag === id ? '놓기' : '끌고 가기') : S.bag === id ? '벗기' : '메기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
+  detail(id, true, '', selFresh); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
   const db = $('dropb'); db.style.display = id === 'phone' || sheetObj ? 'none' : 'block'; db.textContent = n > 1 ? '1개 버리기' : '버리기';
-  for (const c of $('ilist').children) if (c.dataset) c.classList.toggle('on', c.dataset.id === id);
+  for (const c of $('ilist').children) if (c.dataset) c.classList.toggle('on', c.dataset.id === id && !!c.dataset.fresh === selFresh);
   $('hint').style.display = 'none';
 }
 let sheetOpen = false, sheetObj = null;
@@ -1797,34 +1835,37 @@ function rowsOf(list) { const m = new Map(); for (const id of list) m.set(id, (m
 const catOf = id => (id.slice(0, 2) === 'n:' ? '기록' : ITEMS[id].c);
 const TINT = { '식량': '#f3e6d2', '음료': '#dde9f1', '의약': '#f3dcd9', '도구': '#e3e5e6', '무기': '#ecd9d3', '의류': '#e4e0ee', '가방': '#dde6da', '책': '#eee2d2', '전자': '#dadfe6', '잡화': '#e9e6dc', '기록': '#f1e8c9' };
 const kg = v => v.toFixed(2).replace(/\.?0+$/, '') + 'kg';
-function chipsOf(id, mine) {                            // 그림 옆에 붙는 짧은 딱지들
-  const it = ITEMS[id], f = FOOD[id], C = [];
-  if (mine && S.eq === id) C.push(['손에 듦', 1]); if (mine && S.bag === id) C.push([id === 'carrier' ? '끌고 있음' : '멘 가방', 1]);
+function chipsOf(id, mine, fresh) {                     // 그림 옆에 붙는 짧은 딱지들
+  const it = ITEMS[id], f = FOOD[id], C = [], split = mine && WDUR[id] && S.du && S.du[id] != null && S.inv.filter(v => v === id).length > 1;
+  if (mine && !fresh && S.eq === id) C.push(['손에 듦', 1]); if (mine && S.bag === id) C.push([id === 'carrier' ? '끌고 있음' : '멘 가방', 1]);
   C.push([catOf(id)]); if (it.w) C.push([kg(it.w)]);
-  if (WEAP[id] || RANGED[id]) for (const t of wstat(id).split(' · ')) C.push([t, 2]);
+  if (split) C.push(fresh ? ['새것', 2] : ['쓰던 것', 3]);
+  if (WEAP[id] || RANGED[id]) for (const t of wstat(id).split(' · ')) C.push([fresh && /^내구/.test(t) ? '내구 ' + WDUR[id] + '/' + WDUR[id] : t, 2]);
+  if (it.base) C.push(['공격 ' + WEAP[it.base][0], 2], ['내구 ' + it.dur + '/' + WDUR[it.base], it.dur <= WDUR[it.base] * 0.25 ? 3 : 2]);
   if (BAGS[id]) C.push(['+' + BAGS[id] + 'kg 더 든다', 2]);
   if (f) { if (f[0]) C.push(['허기 ' + (f[0] > 0 ? '+' : '−') + Math.abs(f[0]), 2]); if (f[1]) C.push(['수분 ' + (f[1] > 0 ? '+' : '−') + Math.abs(f[1]), f[1] > 0 ? 2 : 3]); if (f[2]) C.push(['기력 +' + f[2], 2]); }
   if (MED[id]) C.push(['열을 잠깐 내린다', 2]); if (id === 'cure') C.push(['감염을 없앤다', 2]);
   return C;
 }
-function detail(id, mine, msg) {                        // 아래 설명 칸: 그림, 이름, 딱지, 설명
+function detail(id, mine, msg, fresh) {                        // 아래 설명 칸: 그림, 이름, 딱지, 설명
   const it = ITEMS[id], note = id.slice(0, 2) === 'n:', P = $('dpic'); P.style.display = 'block'; P.style.backgroundImage = 'url(' + iconURL(id) + ')'; P.style.backgroundColor = TINT[catOf(id)];
-  $('dnm').textContent = it.n; const ch = $('dchips'); ch.textContent = ''; for (const [t, k] of chipsOf(id, mine)) { const s = document.createElement('span'); s.textContent = t; if (k) s.className = 'k' + k; ch.appendChild(s); }
+  $('dnm').textContent = it.n; const ch = $('dchips'); ch.textContent = ''; for (const [t, k] of chipsOf(id, mine, fresh)) { const s = document.createElement('span'); s.textContent = t; if (k) s.className = 'k' + k; ch.appendChild(s); }
   $('desc').textContent = msg || (note ? (mine ? '누르면 읽는다.' : '가방에 담으면 읽을 수 있다.') : it.d);
 }
 function fillList(el, list, onTap, empty) {
   el.textContent = ''; const mineL = el.id === 'ilist';
   const rows = rowsOf(list); if (!rows.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = empty; el.appendChild(p); return; }
-  for (const [id, n] of rows) {
-    const it = ITEMS[id], b = document.createElement('button'), mine = mineL && (S.eq === id || S.bag === id); b.type = 'button'; b.className = 'row' + (mine ? ' eq' : '') + (mineL && sel === id ? ' on' : ''); b.style.background = TINT[catOf(id)]; b.dataset.id = id;
+  const cells = []; for (const [id, n] of rows) { if (mineL && WDUR[id] && S.du && S.du[id] != null && n > 1) cells.push([id, 1, 0], [id, n - 1, 1]); else cells.push([id, n, 0]); }   // 쓰던 것과 새것은 칸을 나눈다
+  for (const [id, n, fresh] of cells) {
+    const it = ITEMS[id], b = document.createElement('button'), mine = mineL && !fresh && (S.eq === id || S.bag === id); b.type = 'button'; b.className = 'row' + (mine ? ' eq' : '') + (mineL && sel === id && selFresh === !!fresh ? ' on' : ''); if (fresh) b.dataset.fresh = 1; b.style.background = TINT[catOf(id)]; b.dataset.id = id;
     const nm = document.createElement('b'); nm.textContent = it.n; b.append(iconEl(id), nm);
     if (n > 1) { const c = document.createElement('i'); c.textContent = n; b.appendChild(c); }
     if (mine) { const e = document.createElement('em'); e.textContent = S.eq === id ? '손' : '등'; b.appendChild(e); }
-    if ((WEAP[id]) && mineL) { const d = document.createElement('u'); d.style.width = Math.round(100 * durOf(id) / WDUR[id]) + '%'; b.appendChild(d); }
+    { const bw = it.base || id, mx = WDUR[bw]; if (mx) { const cur = it.base ? it.dur : mineL && !fresh ? durOf(id) : mx, d = document.createElement('u'), t = document.createElement('s'); d.style.width = Math.round(100 * cur / mx) + '%'; t.textContent = cur + '/' + mx; if (cur <= mx * 0.25) t.className = 'low'; b.append(d, t); } }   // 무기는 남은 내구를 숫자로 보여 준다
     let hold = 0, held = false;
-    b.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; if (mineL) select(id); else { detail(id, false); $('useb').style.display = 'none'; $('dropb').style.display = 'none'; } }, 380); });
+    b.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; if (mineL) select(id, fresh); else { detail(id, false); $('useb').style.display = 'none'; $('dropb').style.display = 'none'; } }, 380); });
     b.addEventListener('pointerup', () => clearTimeout(hold)); b.addEventListener('pointerleave', () => clearTimeout(hold));
-    b.addEventListener('click', () => { if (held) return; onTap(id); });
+    b.addEventListener('click', () => { if (held) return; onTap(id, fresh); });
     el.appendChild(b);
   }
 }
@@ -1837,15 +1878,15 @@ function wornFill() {                                   // 지금 손에 든 것
 const it0 = id => ITEMS[id].n;
 const syncEqQuiet = () => { if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null; if (S.bag && S.inv.indexOf(S.bag) < 0) bagSet(null, true); };
 function renderSheet() {
-  scanInv(); syncEqQuiet();
+  scanInv(); normWorn(); syncEqQuiet();
   const w = invWeight(); $('wt').textContent = w.toFixed(1) + ' / ' + carry() + 'kg'; $('wt').className = w > carry() * 0.8 ? 'heavy' : ''; $('capf').style.width = Math.min(100, 100 * w / carry()) + '%'; $('capf').className = w > carry() ? 'over' : w > carry() * 0.8 ? 'heavy' : ''; wornFill();
   const hasC = !!sheetObj; $('csec').style.display = hasC ? 'block' : 'none';
   if (hasC) {
     const L = lootOf(sheetObj); $('ctitle').textContent = sheetObj.label; $('takeall').style.display = L.length ? 'block' : 'none';
     fillList($('clist'), L, id => { $('useb').style.display = 'none'; if (invWeight() + ITEMS[id].w > carry()) { $('desc').textContent = '더는 들 수 없다. 가방이 ' + carry() + 'kg을 넘는다.'; return; } L.splice(L.indexOf(id), 1); S.inv.push(id); sfx('pick'); renderSheet(); }, '비어 있다.');
   }
-  fillList($('ilist'), S.inv, id => { if (!sheetObj) { select(id); return; } S.inv.splice(S.inv.indexOf(id), 1); lootOf(sheetObj).push(id); sfx('put'); syncEqQuiet(); renderSheet(); }, '가방이 비어 있다.');
-  $('sleepb').style.display = hasC && sheetObj.home && sheetObj.cont === 'bed' ? 'block' : 'none';
+  fillList($('ilist'), S.inv, (id, fresh) => { if (!sheetObj) { select(id, fresh); return; } const out = takeOut(id, fresh); if (out) lootOf(sheetObj).push(out); sfx('put'); syncEqQuiet(); renderSheet(); }, '가방이 비어 있다.');
+  $('sleepb').style.display = hasC && (sheetObj.cont === 'bed' || sheetObj.cont === 'hbed') ? 'block' : 'none'; $('sleepb').textContent = S.fatigue > 70 ? '자기 (아직 안 졸림)' : '여기서 자기';
   if (!sel || S.inv.indexOf(sel) < 0) { sel = null; $('useb').style.display = 'none'; $('dropb').style.display = 'none'; $('dpic').style.display = 'none'; $('dnm').textContent = ''; $('dchips').textContent = ''; }
   if (hasC) $('dropb').style.display = 'none';
   $('hint').textContent = hasC ? '누르면 옮깁니다. 길게 누르면 뭔지 나옵니다.' : sel ? '' : '물건을 누르면 뭔지 나옵니다.'; $('hint').style.display = $('hint').textContent ? 'block' : 'none';
@@ -2239,8 +2280,8 @@ function renderPhone() {
   if (phApp === 'body') {
     const top = mk('div', 'bd'), cv2 = document.createElement('canvas'), s = renderChar(11, Math.PI / 4, 0, 0); cv2.width = 26; cv2.height = 40; const x = cv2.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(s.c, 13 - s.ox, 33 - s.oy);
     const st = mk('div', ''); st.append(mk('b', '', S.ch.name), mk('span', '', moodList().join(' · ') || '지금은 괜찮다')); top.append(cv2, st); el.appendChild(top);
-    const bar = (n, v, bad) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; el.appendChild(d); };
-    bar('체력', S.hp); bar('배부름', S.hunger); bar('수분', S.thirst); bar('기력', S.fatigue); if (S.inf > 0) bar('감염', S.inf, 1);
+    const bar = (n, v, bad, cap) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em><small></small>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; d.children[3].textContent = cap || ''; el.appendChild(d); };
+    { const C = barCaps(); bar('체력', S.hp, 0, C[0]); bar('배부름', S.hunger, 0, C[1]); bar('수분', S.thirst, 0, C[2]); bar('기력', S.fatigue, 0, C[3]); if (S.inf > 0) bar('감염', S.inf, 1, C[4]); }
     const e = eqOf(), eq = mk('div', 'be'); const one = (id, lab, t) => { const r = mk('div', ''); r.append(id ? iconEl(id, 'pic s') : mk('span', 'pic s no'), mk('span', '', lab), mk('b', '', t)); eq.appendChild(r); };
     one(e, '손', e ? ITEMS[e].n : '맨손'); one(S.bag, '등', invWeight().toFixed(1) + ' / ' + carry() + 'kg'); el.appendChild(eq);
     empty(S.inf > 0 ? (S.infHold > 0 ? '약 기운으로 열이 잠깐 멈췄다.' : '열이 조금씩 오른다. 그냥 두면 계속 오른다.') : S.hp < 60 ? '먹고 마신 게 충분하면 체력은 천천히 돌아온다.' : '먹고 마시면 체력은 천천히 돌아온다.');
@@ -2261,7 +2302,8 @@ function renderPhone() {
     sw('효과음', OPT.snd, OPT.snd ? '켜져 있다' : '꺼져 있다', () => { OPT.snd = OPT.snd ? 0 : 1; optSave(); if (OPT.snd) { auOn(); setTimeout(() => sfx('ui'), 120); } renderPhone(); });
     sw('재난문자 소리', !S.mute, S.mute ? '무음. 내 폰은 안 울린다' : '문자가 오면 주변이 듣는다', () => { S.mute = !S.mute; save(); renderPhone(); });
     sw('길 화살표', OPT.arrow, OPT.arrow ? '역 방향을 화면 가장자리에 띄운다' : '표지판과 흔적만 보고 간다', () => { OPT.arrow = OPT.arrow ? 0 : 1; optSave(); renderPhone(); });
-    empty('아이폰은 옆면 무음 스위치가 켜져 있으면 효과음이 안 난다.');
+    sw('소리 시험', AU.c && AU.c.state === 'running', AU.c ? (AU.c.state === 'running' ? '누르면 소리가 난다' : '소리가 아직 안 풀렸다. 한 번 더 눌러 본다') : '아직 안 켜졌다. 눌러서 켠다', () => { OPT.snd = 1; optSave(); auOn(); setTimeout(() => { sfx('pick'); setTimeout(() => sfx('equip'), 260); renderPhone(); }, 150); });
+    empty('무음 스위치가 켜져 있어도 효과음은 난다. 그래도 안 나면 폰 음량을 올리고 소리 시험을 눌러 본다.');
     add('나가기', '저장하고 처음 화면으로', () => { save(); location.reload(); });
   }
 }
@@ -2531,7 +2573,7 @@ const talkOpen = () => $('talk').style.display === 'flex';
 function talkShow() {
   const N = NPCS[TK.id], pg = TK.pages[TK.i], last = TK.i === TK.pages.length - 1; $('tkn').textContent = N.n; $('tkr').textContent = N.role; $('tkt').textContent = pg;
   const B = $('tkb'); B.textContent = ''; const btn = (t, fn, pri) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (pri) b.className = 'pri'; b.addEventListener('click', () => { sfx('ui'); fn(); }); B.appendChild(b); };
-  if (!last) btn('다음', () => { TK.i++; talkShow(); }, 1); else if (TK.ch) for (const c of TK.ch) btn(c[0], c[1], c[2]); else btn('닫기', talkClose, 1);
+  if (!last) btn('다음', () => { TK.i++; talkShow(); }, 1); else { if (S.fatigue <= 70) btn('여기서 눈 좀 붙인다', sleep); if (TK.ch) for (const c of TK.ch) btn(c[0], c[1], c[2]); else btn('닫기', talkClose, 1); }
   $('tkq').textContent = last && TK.info ? TK.info : ''; $('tkq').style.display = last && TK.info ? 'block' : 'none';
 }
 function talkSet(pages, ch, info) { TK.pages = pages; TK.i = 0; TK.ch = ch || null; TK.info = info || ''; talkShow(); }
@@ -2721,6 +2763,7 @@ const ammoOf = id => S.inv.filter(v => v === RANGED[id][0]).length;
 const dir8 = (dx, dy) => ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
 function bestWeapon() { let b = null; for (const k in WEAP) if (S.inv.indexOf(k) >= 0 && (!b || WEAP[k][0] > WEAP[b][0])) b = k; return b; }
 function syncEq() {                                     // 든 것이 가방에서 없어졌으면 맨손. 일부러 집어넣은 게 아니면 가진 것 중 제일 센 걸 든다
+  normWorn();
   if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null;
   if (!S.eqM && !S.eqOff) { const b = bestWeapon(); if (b && b !== S.eq && (!S.eq || !WEAP[S.eq] || WEAP[b][0] > WEAP[S.eq][0])) { S.eq = b; if (started && !sheetOpen && !fading) toast(eul(ITEMS[b].n) + ' 손에 들었다.', 1600); } }   // 직접 고른 적이 없으면 더 센 걸 주울 때마다 바꿔 든다
 }

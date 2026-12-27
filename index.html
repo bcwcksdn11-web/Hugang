@@ -132,6 +132,13 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #phone{position:fixed;inset:0;z-index:5;background:rgba(24,28,34,.5);display:none;align-items:center;justify-content:center}
 #phq{position:absolute;right:16px;top:12px;height:38px;padding:0 14px;border-radius:19px;border:2px solid rgba(255,255,255,.6);background:rgba(24,28,34,.8);color:#fff;font:700 13px Pretendard,sans-serif}
 #phone .dev{height:min(calc(100% - 12px),620px);aspect-ratio:9/16;background:#16181c;border-radius:26px;padding:7px;box-shadow:0 0 0 2px #3a3f47}
+#phone .dev.land{aspect-ratio:auto;width:min(calc(100% - 150px),780px);height:min(calc(100% - 12px),440px)}
+#phm{display:none;position:relative;flex:1;min-height:0;background:#dfe3dd}
+#phmc{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;display:block}
+#phm .mz{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#phm .mz button{width:38px;height:38px;border-radius:10px;border:1px solid rgba(34,38,43,.3);background:rgba(255,255,255,.94);color:#22262b;font:700 20px/1 Pretendard,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+#phm .mz #mzme{width:auto;padding:0 11px;font-size:12px}
+#mapb{display:none}
 #phone .scr{position:relative;width:100%;height:100%;border-radius:20px;background:#c5cfcd;overflow:hidden;display:flex;flex-direction:column}
 #phone .sb{flex:none;display:flex;justify-content:space-between;align-items:center;padding:7px 14px 3px;font-size:11px;font-weight:700;color:#22262b;font-variant-numeric:tabular-nums}
 #phone .sb span{font-weight:600}
@@ -306,12 +313,17 @@ button.pr p{font-weight:600}
 #reader .pp.k-tape{background:#e9dcb8 repeating-linear-gradient(90deg,transparent 0 18px,rgba(34,38,43,.05) 18px 19px);border:0;transform:rotate(.6deg)}
 #reader .pp.k-screen{width:min(340px,100%);background:#e9eef2;border:6px solid #22262b;border-radius:18px}
 #reader .pp.k-screen #rdb p{font-size:14px}
+#reader .pp.k-dir{background:#f6f7f5;border:1px solid #27406a;border-top:12px solid #27406a}
+#reader .pp.k-dir #rdk{background:#27406a;color:#fff}
+#reader .pp.k-dir #rdb p.dr{display:grid;grid-template-columns:64px 1fr;gap:10px;padding:5px 0;border-bottom:1px solid rgba(39,64,106,.16);font-size:13.5px;line-height:1.45}
+#reader .pp.k-dir #rdb p.dr b{font-weight:800;color:#27406a;font-variant-numeric:tabular-nums}
+#reader .pp.k-dir #rdb p.dr.cur{background:#f6e9b8;margin:0 -8px;padding:5px 8px}
 #reader .b{display:flex;justify-content:flex-end;margin-top:12px}
 </style>
-<div id="phone"><button id="phq">폰 넣기</button><div class="dev"><div class="scr">
+<div id="phone"><button id="phq">폰 넣기</button><div class="dev" id="phdev"><div class="scr">
   <div class="sb"><b id="phclk"></b><span><span id="phs"></span><i class="bat"></i></span></div>
   <div id="phh"><div class="big"><b id="phT"></b><span id="phD"></span><button id="phw" type="button"><i></i><b></b></button></div><div id="apps"></div></div>
-  <div id="pha"><header><button id="phk" aria-label="뒤로">‹</button><b id="phn"></b><span id="phc"></span></header><div id="phl"></div></div>
+  <div id="pha"><header><button id="phk" aria-label="뒤로">‹</button><b id="phn"></b><span id="phc"></span></header><div id="phl"></div><div id="phm"><canvas id="phmc"></canvas><div class="mz"><button id="mzin" type="button" aria-label="확대">+</button><button id="mzout" type="button" aria-label="축소">−</button><button id="mzme" type="button">내 위치</button></div></div></div>
   <button id="phx" aria-label="홈"><i></i></button>
 </div></div></div>
 <div id="talk"><div class="card">
@@ -383,6 +395,11 @@ button.pr p{font-weight:600}
 #capf.heavy{background:#c08a2c}
 #capf.over{background:var(--accent)}
 #worn{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+#wear{grid-column:1/-1;display:flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid rgba(34,38,43,.2);border-radius:7px;background:#f0ece1}
+#wear .wl{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:1px;width:44px;padding:2px 0;border:0;background:none;color:var(--ink);font-family:Pretendard,sans-serif}
+#wear .wl i{font-style:normal;font-size:9.5px;font-weight:600;color:var(--sub)}
+#wear .wl.no .pic{border:1px dashed rgba(34,38,43,.3);border-radius:6px}
+#wear>b{margin-left:auto;font-size:13px;font-weight:800;white-space:nowrap}
 .ws{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border:1px solid rgba(34,38,43,.2);border-radius:7px;background:#f0ece1;color:var(--ink);text-align:left;font:500 12px Pretendard,sans-serif}
 .ws .pic{width:32px;height:32px;background-size:32px 32px}
 .ws.no .pic{border:1px dashed rgba(34,38,43,.3);border-radius:6px}
@@ -507,7 +524,7 @@ button.pr p{font-weight:600}
     <canvas id="titlea"></canvas>
     <h1>휴강</h1>
     <div class="when">2021년 3월, 시흥 정왕동</div>
-    <p>사전 빌드 0.26. 가로 화면 전용입니다.</p>
+    <p>사전 빌드 0.27. 가로 화면 전용입니다.</p>
     <small id="credit2"></small>
   </div>
   <div class="tr">
@@ -525,6 +542,6 @@ button.pr p{font-weight:600}
 
 </div>
 
-<script src="game.js?v=0.26"></script>
+<script src="game.js?v=0.27"></script>
 </body>
 </html>

@@ -102,6 +102,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #mood{position:fixed;right:26px;top:62px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}
 #mood span{background:rgba(24,28,34,.62);color:#fff;border-radius:6px;padding:5px 9px;font-size:12px;font-weight:600}
 #mood span.bad{background:#b5482f}
+#drv{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);text-align:center;min-width:150px;pointer-events:none}
+#drv.low span{color:#ffb4a6}
 #msg{position:fixed;left:50%;top:64px;transform:translateX(-50%);max-width:calc(100% - 120px);padding:8px 12px;background:rgba(24,28,34,.78);color:#fff;border-radius:6px;font-size:13px;line-height:1.5;text-align:center;word-break:keep-all;opacity:0;transition:opacity .25s;pointer-events:none}
 </style>
 <div id="hud">
@@ -109,6 +111,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
   <div class="chip" id="goal"><span>목표</span><b>&nbsp;</b></div>
   <div class="chip" id="clock"><b>&nbsp;</b><span>&nbsp;</span></div>
 </div>
+<div class="chip" id="drv" style="display:none"><b>&nbsp;</b><span>&nbsp;</span></div>
 <div id="tops">
 <button class="tb" id="mapb" aria-label="지도"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 3 3 5v16l6-2 6 2 6-2V3l-6 2zm.8 2.400 4.400 1.500v11.700l-4.400-1.500z"/></svg>지도</button>
 <button class="tb" id="phb" aria-label="폰"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h8V5zm3 14.300v1.300h2v-1.300z"/></svg>폰</button>
@@ -524,7 +527,7 @@ button.pr p{font-weight:600}
     <canvas id="titlea"></canvas>
     <h1>휴강</h1>
     <div class="when">2021년 3월, 시흥 정왕동</div>
-    <p>사전 빌드 0.28. 가로 화면 전용입니다.</p>
+    <p>사전 빌드 0.29. 가로 화면 전용입니다.</p>
     <small id="credit2"></small>
   </div>
   <div class="tr">
@@ -542,6 +545,6 @@ button.pr p{font-weight:600}
 
 </div>
 
-<script src="game.js?v=0.28"></script>
+<script src="game.js?v=0.29"></script>
 </body>
 </html>

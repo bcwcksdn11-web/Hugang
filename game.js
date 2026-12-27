@@ -125,6 +125,16 @@ const SFX = {
   die: () => tone('sine', 220, 45, 0.9, 0.4),
   drag: () => hiss(0.35, 0.28, 220, 140, 0, 'lowpass'),
   shutter: () => { hiss(0.5, 0.4, 1200, 300); tone('square', 90, 70, 0.4, 0.12, 0, 400); },
+  engine: v => { tone('sawtooth', 62 * v, 70 * v, 0.22, 0.11, 0, 420); tone('square', 31 * v, 35 * v, 0.22, 0.07, 0, 260); },
+  starter: () => { for (let k = 0; k < 5; k++) tone('sawtooth', 120, 95, 0.09, 0.12, k * 0.11, 700); },
+  vroom: () => { tone('sawtooth', 70, 150, 0.5, 0.16, 0, 600); hiss(0.4, 0.08, 300, 800); },
+  horn: () => { tone('square', 415, 415, 0.5, 0.16); tone('square', 520, 520, 0.5, 0.13); },
+  alarm: () => { tone('square', 880, 880, 0.16, 0.14); tone('square', 660, 660, 0.16, 0.14, 0.18); },
+  crash: () => { hiss(0.35, 0.5, 2400, 200); tone('square', 110, 50, 0.25, 0.2, 0, 500); },
+  glass: () => { hiss(0.25, 0.4, 6000, 2500, 0, 'highpass'); hiss(0.3, 0.2, 4000, 1500, 0.08, 'highpass'); },
+  whirr: v => tone('triangle', 300 * v, 340 * v, 0.2, 0.05, 0, 1200),
+  pour: () => hiss(1.2, 0.18, 500, 900, 0, 'bandpass'),
+  bang: () => { hiss(0.12, 0.5, 3000, 600); tone('square', 200, 80, 0.1, 0.2); },
   call: () => { tone('sine', 440, 440, 0.4, 0.1); tone('sine', 480, 480, 0.4, 0.1); tone('sine', 440, 440, 0.4, 0.1, 0.9); tone('sine', 480, 480, 0.4, 0.1, 0.9); },
 };
 function sfx(k, v) { if (!OPT.snd || !AU.c || AU.c.state !== 'running') return; const f = SFX[k]; if (f) try { f(v == null ? 1 : v); } catch (e) { /* 소리는 실패해도 게임에 지장 없다 */ } }
@@ -303,26 +313,27 @@ function movePlayer(dx, dy) {
     }
     if (inPoly(nx, ny, P)) { nx = pl.x; ny = pl.y; }
   }
+  for (const o of vehNear(nx, ny, 4, tmpV)) if (vehHit(o, nx, ny, 0.3)) { nx = cp[0]; ny = cp[1]; }
   pl.x = nx; pl.y = ny;
 }
 
 /* ---------- 입력 ---------- */
 const keys = {}; let joy = null, jx = 0, jy = 0, flat = false, started = false, mapOpen = false;
 const touches = new Map(); let pinch = 0;
+const STK = [104, 88, 112, 40];                       // 스틱: 왼쪽에서, 아래에서, 잡히는 반지름, 손잡이가 움직이는 폭
+function stickSet(dx, dy) { const m = Math.hypot(dx, dy), mx = STK[3]; if (m < 7) { jx = jy = 0; return; } const k = Math.min(m, mx) / m; jx = dx * k / mx; jy = dy * k / mx; }
 window.addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); if (e.code === 'KeyM' && started && !fading) { if (!phoneOpen()) togglePhone(); openApp('map'); } });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); touches.set(e.pointerId, [PX(e), PY(e)]);
   if (touches.size === 2) { joy = null; jx = jy = 0; const t = [...touches.values()]; pinch = Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]); }
-  else if (!joy) { joy = { id: e.pointerId, x: PX(e), y: PY(e) }; jx = jy = 0; }
+  else if (!joy) { const bx = STK[0], by = H - STK[1], dx = PX(e) - bx, dy = PY(e) - by; if (Math.hypot(dx, dy) <= STK[2]) { joy = { id: e.pointerId, x: bx, y: by }; stickSet(dx, dy); } }   // 스틱 둘레에서 시작한 손가락만 스틱을 잡는다
 });
 window.addEventListener('pointermove', e => {
   if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, [PX(e), PY(e)]);
   if (touches.size === 2 && pinch) { const t = [...touches.values()], d = Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]); if (d > pinch * 1.18) { zoom(1); pinch = d; } else if (d < pinch / 1.18) { zoom(-1); pinch = d; } return; }
   if (!joy || e.pointerId !== joy.id) return;
-  let dx = PX(e) - joy.x, dy = PY(e) - joy.y; const m = Math.hypot(dx, dy), mx = 46;
-  if (m > mx) { joy.x += dx - dx / m * mx; joy.y += dy - dy / m * mx; dx = dx / m * mx; dy = dy / m * mx; }
-  jx = dx / mx; jy = dy / mx;
+  stickSet(PX(e) - joy.x, PY(e) - joy.y);
 });
 const up = e => { touches.delete(e.pointerId); pinch = 0; if (joy && e.pointerId === joy.id) { joy = null; jx = jy = 0; } };
 window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
@@ -338,6 +349,7 @@ function press(el, fn) {
 window.addEventListener('pointerup', e => { if (e.pointerId === ghostId) { ghostId = -1; ghostT = performance.now() + 120; } }, true);
 window.addEventListener('click', e => { if (performance.now() < ghostT) { ghostT = 0; if (!e.target.closest || !e.target.closest('.rb,.tb')) { e.stopPropagation(); e.preventDefault(); } } }, true);   // 단추를 눌러 뜬 창이 같은 손가락의 뒤따르는 click을 먹지 않게
 press($('run'), () => {
+  if (RIDE) return horn();
   pl.run = !pl.run; $('run').className = pl.run ? 'rb on' : 'rb';
   if (pl.run && started && !runOk()) toast(wearing('slippers') ? '슬리퍼 신고는 못 뛴다. 가방에서 다른 신발로 갈아 신자.' : '기력이 바닥이라 못 뛴다. 좀 쉬거나 자야 한다.', 2600);
 });
@@ -661,6 +673,7 @@ function sprWarm() {                                    // 한가한 장마다 �
 const ATKP = { melee: ['a0', 'a1', 'a1', 'a2', 'a2'], gun: ['g1', 'g1', 'g0', 'g0'], throw: ['t0', 't1', 't1', 't1'], push: ['p0', 'p1', 'p1', 'p0'] };
 function swing(kind, wp) { pl.atP = ATKP[kind]; pl.atD = kind === 'melee' ? 0.3 : 0.26; pl.at = pl.atD; pl.atW = wp || ''; }
 function plSpr() {
+  if (RIDE) return vehSprOf(RIDE, !!VT[RIDE.t].open, true);
   const e = S.eq && S.inv.indexOf(S.eq) >= 0 && WVIS[S.eq] ? S.eq : '';
   if (pl.at > 0) { const P = pl.atP; return sprOf(0, pl.dir, 0, P[Math.min(P.length - 1, Math.floor((1 - pl.at / pl.atD) * P.length))], pl.atW); }
   const f = pl.moving ? 1 + ((pl.run || keys.ShiftLeft) ? 8 : 0) + ((Math.floor(pl.step / (Math.PI * 2) * 8) % 8) + 8) % 8 : 0;
@@ -683,6 +696,7 @@ function blit(s, x, y) {
 }
 function drawTree(t) { blit(sprTree((t.r < 2.2 ? 0 : t.r < 2.8 ? 1 : 2) * 3 + (t.v < 0.33 ? 0 : t.v < 0.66 ? 1 : 2)), t.x, t.y); }
 function drawPlayer() {
+  if (RIDE) { vehShadow(RIDE); plDraw(); return; }
   g.fillStyle = 'rgba(20,26,34,.3)'; g.beginPath(); g.ellipse(SX(pl.x, pl.y), SY(pl.x, pl.y), Z * 0.42, Z * 0.21, 0, 0, 7); g.fill();
   plDraw();
 }
@@ -770,6 +784,8 @@ function drawWorld(t) {
   g.fill();
   screen();
   /* 깊이 순서: 건물은 중심 깊이, 사람과 나무는 자기를 가리는 첫 건물 바로 앞에 */
+  for (const v of VMOV) { if (v === RIDE) continue; const sx = SX(v.x, v.y), sy = SY(v.x, v.y); if (sx > -80 && sx < W + 80 && sy > -40 && sy < H + 160) ents.push(v); }
+  if (LURE && !LURE.v) bangs.push([LURE.x, LURE.y]);
   ents.push(pl); for (const z of wz) ents.push(z);
   for (const e of ents) e.slot = occluder(e, vB);
   const fadeSet = pl.slot >= 0 ? vB[pl.slot] : null;
@@ -843,9 +859,9 @@ function posterize() {
 
 function drawStick() {                                  // 이동 스틱: 쉬고 있을 때도 왼쪽 아래에 자리를 보여 준다
   uFixed();
-  const bx = joy ? joy.x : 104, by = joy ? joy.y : H - 88, a = joy ? 1 : 0.55;
-  u.globalAlpha = a; u.lineWidth = 1.5; u.strokeStyle = 'rgba(255,255,255,.45)'; u.fillStyle = 'rgba(24,28,34,.4)'; u.beginPath(); u.arc(bx, by, 52, 0, 7); u.fill(); u.stroke();
-  u.fillStyle = 'rgba(244,241,234,.92)'; u.strokeStyle = 'rgba(24,28,34,.6)'; u.beginPath(); u.arc(bx + jx * 46, by + jy * 46, 22, 0, 7); u.fill(); u.stroke(); u.globalAlpha = 1;
+  const bx = STK[0], by = H - STK[1], a = joy ? 1 : 0.55;
+  u.globalAlpha = a; u.lineWidth = 1.5; u.strokeStyle = 'rgba(255,255,255,.45)'; u.fillStyle = 'rgba(24,28,34,.4)'; u.beginPath(); u.arc(bx, by, 50, 0, 7); u.fill(); u.stroke();
+  u.fillStyle = 'rgba(244,241,234,.92)'; u.strokeStyle = 'rgba(24,28,34,.6)'; u.beginPath(); u.arc(bx + jx * STK[3], by + jy * STK[3], 21, 0, 7); u.fill(); u.stroke(); u.globalAlpha = 1;
 }
 /* ---------- HUD ---------- */
 let gameMin = 8 * 60 + 40, gameDay = 0, hudT = 0;
@@ -910,6 +926,7 @@ $('mapc').addEventListener('click', e => {
 /* ---------- 물건 ----------
    이름은 상표 없이 종류로만 쓴다. 무게는 kg. */
 const ITEMS = new Proxy({}, { get(t, k) {              // 'ext~12' = 내구 12 남은 쓰던 소화기. 필요할 때 만들어 준다
+  if (typeof k === 'string' && t[k] === undefined && k.slice(0, 3) === 'ck:') t[k] = { id: k, n: '차 열쇠', c: '잡화', w: 0.05, d: (S.keys && S.keys[k.slice(3)] ? S.keys[k.slice(3)] + '의 열쇠다.' : '어느 차 열쇠인지는 꽂아 봐야 안다.') };
   if (typeof k === 'string' && t[k] === undefined) { const i = k.indexOf('~'), b = i > 0 ? t[k.slice(0, i)] : null; if (b) t[k] = Object.assign({}, b, { id: k, n: b.n + ' (쓰던 것)', base: b.id, dur: +k.slice(i + 1) || 1 }); }
   return t[k]; } });
 `cupramen|컵라면|식량|0.11|뜨거운 물만 있으면 된다.
@@ -1056,12 +1073,36 @@ trainkey|기관사 열쇠|잡화|0.05|열차 운전실 열쇠. 역무실 열쇠�
 stationcard|역무원 출입증|잡화|0.01|역무실 문이 이걸로 열린다.
 baton|삼단봉|무기|0.5|지구대 장비 보관함에 있던 것.
 masterkey|마스터키|잡화|0.05|건물의 잠긴 문과 현관 셔터를 연다. 1층 사감실에 있던 것이다.
-cure|임시 치료제|의약|0.1|감염을 가라앉힌다. 만드는 데 든 것을 생각하면 아껴야 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
+cure|임시 치료제|의약|0.1|감염을 가라앉힌다. 만드는 데 든 것을 생각하면 아껴야 한다.
+jerryh|휘발유 말통 (반)|도구|4.8|5리터쯤 들어 있다. 차 주유구에 부으면 된다.
+jerry0|빈 말통|도구|1.2|10리터짜리 빈 통. 주유소 주유기나 다른 차에서 휘발유를 받아 올 수 있다.
+jerryg|휘발유 말통|도구|8.5|10리터가 들어 있다. 차 주유구에 부으면 된다. 무겁다.
+hose|고무 호스|도구|0.4|남의 차 기름을 빼낼 때 쓴다. 빈 말통이 같이 있어야 한다.
+handpump|수동 펌프|도구|1.1|전기가 나가도 주유소 탱크에서 기름을 퍼 올릴 수 있다.
+carkit|차량 공구 세트|도구|2.2|퍼진 차를 한 번 응급 수리할 수 있다. 쓰면 없어진다.
+helmet|오토바이 헬멧|의류|1.3|배달 가방에 들어 있던 것. 머리는 확실히 지켜 준다.
+firecracker|폭죽|도구|0.2|던져 놓으면 30초쯤 터진다. 근처 감염자가 그쪽으로 몰린다.
+radio|휴대용 라디오|전자|0.4|건전지로 돈다. 재난방송이 아직 나온다.
+mapbook|시흥시 안내 지도|책|0.1|주민센터에서 나눠 주던 접이식 지도. 누가 볼펜으로 표시를 해 놨다.
+tirepump|자전거 펌프|도구|0.6|바람 빠진 자전거를 다시 탈 수 있게 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
 
 /* 장소와 가구에 따라 나오는 물건이 다르다. [최소, 최대] 번 뽑고, 숫자는 뽑힐 비중 */
-const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel'] };
+const FIXED = { gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel', 'jerry0', 'handpump', 'hose'] };
 const LOOT = {
-  'cvs:counter': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
+  'car:trunk': [1, 4, 'water5:6 water2:3 umbrella:6 blanket:3 box:4 shopbag:4 snack:3 tape:2 golfclub:2 rope:2 flash:3 wipes:4 towel:3 jerry0:3 hose:2 carkit:3 sneakers:2 hikepack:1 cancoffee:3 mapbook:1 radio:1 bat:1'],
+  'car:glove': [1, 3, 'wipes:6 mask:6 cancoffee:3 coins:5 cigar:3 lighter:4 pen:4 cable:5 powerbank:1 snack:3 sanitizer:4 flash:2 painkiller:2 mapbook:2 earbuds:1'],
+  'taxi:trunk': [1, 3, 'umbrella:5 water5:5 cancoffee:6 wipes:4 carkit:4 jerry0:3 hose:3 towel:3 blanket:2 coins:4'],
+  'taxi:glove': [2, 3, 'coins:10 cigar:5 lighter:4 cancoffee:5 cable:5 mask:5 painkiller:2 radio:2 mapbook:2'],
+  'truck:trunk': [2, 5, 'box:8 rope:6 ties:5 ducttape:5 gloves:6 jerry0:5 hose:4 carkit:4 wrench:3 hammer:3 crowbar:2 shovel:3 water2:4 cupramen:3 pipe:2 handpump:1'],
+  'truck:glove': [1, 3, 'gloves:6 cigar:5 lighter:5 cancoffee:6 coins:5 mask:4 driver:3 tape:3 pen:3'],
+  'van:trunk': [2, 5, 'box:6 water2:5 blanket:4 shopbag:4 umbrella:3 snack:5 jelly:4 wipes:4 towel:3 jerry0:2 backpack:2 rope:2'],
+  'kid:trunk': [2, 4, 'jelly:8 snack:7 milk:5 wipes:6 band:5 towel:4 blanket:4 water5:5 thermo:2 backpack:3 umbrella:3'],
+  'police:trunk': [2, 4, 'flash:6 gloves:4 bandage:4 betadine:3 water5:4 rope:3 ties:6 elight:4 mask:4 ammo38:1 radio:3'],
+  'police:glove': [1, 3, 'pen:5 note:4 cancoffee:4 mask:5 sanitizer:4 radio:2 flash:3'],
+  'amb:trunk': [3, 6, 'bandage:9 betadine:7 band:7 painkiller:6 mask:6 sanitizer:6 gloves:4 thermo:4 ointment:5 blanket:4 water5:4 coldmed:3 bookaid:1'],
+  'moto:trunk': [1, 3, 'dosirak:6 kimbap:5 chicken:4 cola:6 water5:4 chopsticks:5 wipes:3 helmet:4 gloves:3 powerbank:2 cable:3'],
+  'bus:trunk': [2, 5, 'umbrella:6 backpack:3 shopbag:5 water5:5 snack:5 mask:6 earbuds:3 novel:3 coins:4 wipes:4 cancoffee:3 powerbank:1 crossbag:2 ecobag:3'],
+  'cvs:counter': [2, 5, 'firecracker:2 cupramen:8 ramen:5 snack:8 choco:6 ebar:4 kimbap:5 dosirak:3 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 painkiller:2 coldmed:2 wipes:3 tape:1'],
   'cvs:fridge': [3, 6, 'water5:8 water2:4 cola:5 ion:5 cancoffee:6 edrink:4 milk:3 beer:3 kimbap:4 dosirak:3'],
   'cafe:counter': [1, 3, 'bread:6 coffeemix:4 cancoffee:4 milk:4 papercup:4 jelly:2 choco:3'],
   'cafe:fridge': [1, 3, 'milk:6 water5:4 cola:3 apple:2 gyul:2'],
@@ -1100,14 +1141,14 @@ const LOOT = {
   '*:machine': [0, 2, 'wrench:4 hammer:3 pipe:3 tape:3 cutter:3'], '*:pallet': [0, 2, 'box:5 tape:4 water5:3 pipe:2 cupramen:2'], '*:rack': [1, 3, 'box:5 tape:4 pipe:3 battery:3 butane:2 multitap:2 water5:3'],
   '*:bench': [1, 3, 'hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
   '*:mirror': [0, 2, 'scissors:5 towel:4 wipes:3'], '*:pool': [0, 1, 'cue:5 coins:3 lighter:2 cigar:2'], '*:mail': [0, 1, 'note:3 pen:1'], '*:freezer': [0, 2, 'jelly:3 milk:2 water5:2'],
-  'hw:gond': [2, 4, 'hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3'], 'hw:rack': [1, 3, 'pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
-  'sport:gond': [1, 3, 'bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
+  'hw:gond': [2, 4, 'hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3 jerry0:5 hose:5 handpump:2 carkit:3 tirepump:3'], 'hw:rack': [1, 3, 'pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
+  'sport:gond': [1, 3, 'tirepump:4 helmet:3 bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
   'stat:gond': [1, 3, 'slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
   'cvs:gond': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
   'pharm:gond': [2, 4, 'painkiller:5 coldmed:5 band:5 mask:6 sanitizer:5 vitamin:4 ointment:3'], 'bakery:showcase': [2, 4, 'bread:8 choco:2 jelly:2'], 'cafe2:showcase': [1, 3, 'bread:5 choco:3 cancoffee:3'], 'cafe2:sink': [1, 2, 'coffeemix:5 milk:3 water5:3'],
   'eat:sink': [1, 3, 'knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
   'factory:machine': [0, 2, 'wrench:5 hammer:4 pipe:4 crowbar:2 tape:3'], 'labu:bench': [1, 3, 'wrench:4 hammer:3 nails:3 nailgun:1 cutter:4 tape:4 cable:3 battery:3'],
-  'daiso:gond': [2, 5, 'tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
+  'daiso:gond': [2, 5, 'firecracker:3 radio:2 tirepump:2 tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
   'cosme:gond': [1, 4, 'mask:6 sanitizer:6 wipes:6 vitamin:4 band:4 towel:2 painkiller:1'], 'elec:showcase': [1, 3, 'powerbank:5 earbuds:4 cable:5 battery:5 multitap:3 elight:3'],
   'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
   'ffood:fridge': [1, 3, 'cola:6 water5:3 ham:3 bread:4 milk:2'], 'cinema:showcase': [1, 3, 'snack:6 cola:4 choco:3 jelly:3'], 'hroom:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'], 'hotel:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'],
@@ -1159,7 +1200,7 @@ const WEARS = {
   hoodie: ['top', 8, '', ['#7b828a', '#7b828a']], jumper: ['top', 14, '', ['#2f3f6a', '#e9e6df']], padding: ['top', 22, '', ['#22262b', '#2b3038']],
   jeans: ['bot', 10, '', ['#3f5f8a']], trpants: ['bot', 4, '달릴 때 기력이 덜 준다', ['#3a3f46']],
   sneakers: ['shoe', 2, '달리기가 조금 빠르다', ['#ebe8e1']], slippers: ['shoe', 0, '발소리가 작다. 대신 못 달린다', ['#2b2f36']],
-  gloves: ['hand', 4, '맨손으로 칠 때 더 세다', ['#e9e2d2']], cap: ['head', 3, '', ['#26335a']], socks: ['sock', 1, '', null],
+  gloves: ['hand', 4, '맨손으로 칠 때 더 세다', ['#e9e2d2']], cap: ['head', 3, '', ['#26335a']], helmet: ['head', 9, '', ['#2b2f35']], socks: ['sock', 1, '', null],
 };
 const WSLOT = [['top', '상의'], ['bot', '하의'], ['shoe', '신발'], ['hand', '장갑'], ['head', '모자'], ['sock', '양말']];
 const wearing = id => !!(S.wear && S.wear[WEARS[id][0]] === id);
@@ -1183,7 +1224,7 @@ function lootOf(o) {
   if (S.conts[o.id]) return S.conts[o.id];
   let L = [];
   if (o.home) L = HOME[o.home].split(' ');
-  else if (o.fix) L = FIXED[o.fix].slice();
+  else if (o.fix) { L = FIXED[o.fix].slice(); if (o.fix === 'jerry' && typeof S.floor === 'string' && S.floor.slice(0, 2) === 'gs') { if (!S.keys) S.keys = {}; S.keys[S.floor] = '주유소 앞에 세워 둔 승용차'; L.push('ck:' + S.floor); } }
   else if (o.cont === 'fire') { L = ['ext']; if (mulberry(strHash(S.seed + o.id))() < 0.6) L.push('elight'); }
   else {
     const T = LOOT[o.room + ':' + o.cont] || LOOT['dorm:' + o.cont] || LOOT['*:' + o.cont];
@@ -1786,16 +1827,20 @@ function findTarget() {
     for (const o of IN.list) { if ((!o.cont && !o.act) || !visNear(o.x, IN.t[o.y * IN.w + o.x] === 2 ? o.y + 1 : o.y)) continue; const slp = o.k === 'sofa' || o.k === 'bedf' || (o.k === 'bedh' && !o.cont); if (slp && S.fatigue > 70) continue; const d = sc(o.x + 0.5, o.y + 0.5) - (o.v === 'npc' ? 0.4 : 0) + (slp ? 0.3 : 0); if (d < bd) { bd = d; target = { o, label: o.cont ? o.label + ' 열기' : o.act }; } }   // 사람은 옆 서랍보다 먼저 잡힌다
     for (const dr of IN.doors) { if (dr.st === 'open') continue; const d = sc(dr.x + 0.5, dr.y + 0.5); if (d < bd) { bd = d; target = { door: dr, label: dr.n + ' 문 열기' }; } }
     }
-  } else if (S.scene === 'world' && TIP) {
+  } else if (S.scene === 'world' && TIP && RIDE) { if (Math.abs(RS) < 1.6) target = { off: 1, label: '내리기' }; }
+  else if (S.scene === 'world' && TIP) {
     const nb = nearBld(); if (nb) if (nb && nb.closed && S.br && S.br[nb.i]) nb.closed = false;
     if (nb) target = nb.closed ? { locked: nb, label: S.inv.indexOf('crowbar') >= 0 || S.inv.indexOf('axe') >= 0 ? '자물쇠 따기' : '셔터가 내려져 있다' } : { enter: { f: 'b' + nb.i, n: bname(nb) }, label: bname(nb) + ' 들어가기' };
     let m = 1e9; const P = TIP.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length; m = Math.min(m, distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1])); }
     if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
-    for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5) target = { enter: p, label: p.n + ' 들어가기' };
+    { let bv = null, bdv = 1.25; for (const o of vehNear(pl.x, pl.y, 4, tmpV)) { const T = VT[o.t], ca = Math.cos(o.a), sa = Math.sin(o.a), dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(Math.max(0, Math.abs(dx * ca + dy * sa) - T.L / 2), Math.max(0, Math.abs(-dx * sa + dy * ca) - T.W / 2)); if (d < bdv) { bdv = d; bv = o; } }
+      if (bv) target = { veh: bv, label: vname(bv) + ' 살펴보기' }; }
+    for (const p of PUMPS) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 3.6) target = { pump: p, label: '주유기 쓰기' };
+    for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5 && !(target && (target.veh || target.pump))) target = { enter: p, label: p.n + ' 들어가기' };
     for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: b.n ? b.n + ' 뒤지기' : b.d ? '내려놓은 물건 줍기' : '떨어진 가방 줍기' };
   }
   aimFind(); atkHud();
-  const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter ? 'enter' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
+  const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter || target.veh || target.off ? 'enter' : target.pump ? 'water' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
   if (b.dataset.ic !== ic) { b.dataset.ic = ic; b.firstElementChild.innerHTML = ICON[ic]; }
   const lab = cancel ? '그만두기' : on ? target.label : ''; b.className = on ? 'rb' : 'rb off'; L.style.display = on ? 'block' : 'none'; if (on && L.textContent !== lab) L.textContent = lab;
   const bb = $('busyb'); if (cancel) { bb.style.display = 'block'; const t = busyLab + ' · 움직이면 멈춘다'; if (bb.firstElementChild.textContent !== t) bb.firstElementChild.textContent = t; bb.lastElementChild.firstElementChild.style.width = (100 * (1 - busy / busyMax)).toFixed(1) + '%'; } else if (bb.style.display !== 'none') bb.style.display = 'none';
@@ -1816,6 +1861,7 @@ function act() {
   if (busy > 0 && busyKey) return cancelBusy();
   if (!target || busy || sheetOpen) return; const T = target;
   if (T.place) return placeHold();
+  if (T.off) return dismount(); if (T.veh) return vmenu(T.veh); if (T.pump) return pumpUse();
   if (T.locked) {                                       // 잠긴 상가: 빠루나 도끼로 딴다. 오래 걸리고 동네가 다 듣는다
     const tool = S.inv.indexOf('crowbar') >= 0 ? 'crowbar' : S.inv.indexOf('axe') >= 0 ? 'axe' : null, b = T.locked;
     if (!tool) return toast('셔터에 자물쇠가 걸려 있다. 빠루나 도끼가 있으면 딸 수 있다.', 3200);
@@ -1896,6 +1942,9 @@ function useItem(id) {
   }
   if (id === 'cure') { S.inv.splice(i, 1); S.inf = 0; S.infHold = 0; sel = null; renderSheet(); $('desc').textContent = '열이 내렸다. 살 것 같다.'; save(); return; }
   if (MED[id]) { S.inv.splice(i, 1); S.infHold = Math.max(S.infHold, MED[id]); sel = null; renderSheet(); $('desc').textContent = S.inf > 0 ? '열이 좀 내렸다. 낫는 건 아니고 잠깐 멈춘 거다.' : '딱히 달라진 건 없다.'; save(); return; }
+  if (id === 'firecracker') { if (S.scene !== 'world') { $('desc').textContent = '안에서 터뜨리면 전부 여기로 몰려온다. 밖에서 쓰자.'; return; } S.inv.splice(i, 1); const a = pl.dir * Math.PI / 4; LURE = { x: pl.x + Math.cos(a) * 9, y: pl.y + Math.sin(a) * 9, t: 28 }; closeSheet(); toast('폭죽을 던졌다. 30초쯤 터진다. 그동안 반대쪽으로 빠진다.', 3800); return; }
+  if (id === 'radio') { radioPlay(); return; }
+  if (id === 'mapbook') { S.fl.mapb = 1; $('desc').textContent = '볼펜으로 X표 친 곳이 여럿 있다. 옆에 "경찰이 차로 막음"이라고 적혀 있다. 폰 지도에 옮겨 적었다. 차로 갈 때는 피해 가면 된다.'; save(); return; }
   const f = FOOD[id]; if (!f) return;
   if (f[3]) S.inv[i] = f[3]; else S.inv.splice(i, 1); sfx(ITEMS[id].c === '음료' ? 'drink' : 'eat');
   S.hunger = clamp100(S.hunger + f[0] * (f[0] > 0 && has('cvs') ? 1.2 : 1)); S.thirst = clamp100(S.thirst + f[1]); S.fatigue = clamp100(S.fatigue + f[2]);
@@ -2415,6 +2464,13 @@ function drawIn() {
    컷신 대신 물건으로 전한다. 층마다 한 장씩 놓인 기록이 건물에서 벌어진 일을 이어 붙이고, 일지는 우리가 겪은 일을 저절로 적는다.
    NOTES: id → [제목, 본문, 층, 방 종류, 가구, 그 방의 몇 번째 가구]. 층이 null이면 다른 경로로 얻는다. */
 const NOTES = {
+  taxi: ['택시 운행 메모', '3/1 21:40 정왕역 → 시화병원. 손님이 뒷자리에서 계속 기침함.\n3/1 22:15 병원 응급실 앞. 줄이 주차장까지 서 있음. 내려 주고 바로 뺌.\n3/2 00:30 콜이 하나도 안 잡힘. 라디오에서는 집에 있으라는 말만 함.\n기름 넣어야 하는데 주유소에 사람이 없음. 정전되면 주유기도 안 돈다던데.', 'x', '', '', 0],
+  kidvan: ['어린이집 차량 운행 기록', '3/2 08:10 햇님반 6명 승차.\n원장님이 오늘은 등원시키지 말라고 전화함. 이미 태웠다고 하니 역 대합실로 가라고 함.\n08:40 큰길이 막혀서 애들 데리고 걸어감. 차는 여기 둠.\n열쇠는 선생님이 가지고 감.', 'x', '', '', 0],
+  patrol: ['순찰 일지', '3/1 23:10 정왕역 광장 집단 폭행 신고. 출동.\n23:40 가해자가 말을 안 들음. 물린 사람 2명.\n3/2 01:00 지구대 복귀. 장비 보관함 열어 둠. 필요한 사람은 가져가라고 문에 써 붙임.\n02:20 큰길 몇 군데를 차로 막음. 걸어서는 지나갈 수 있음.', 'x', '', '', 0],
+  amb: ['구급 활동 일지', '3/1 환자 11명 이송. 전부 고열, 기침, 물린 자국.\n물리고 반나절이면 열이 남. 하루면 말을 못 알아들음.\n해열제를 먹이면 조금 늦춰짐. 낫지는 않음.\n3/2 병원이 문을 닫음. 선별진료소 천막에 약 상자를 두고 옴.', 'x', '', '', 0],
+  bus: ['버스 기사 메모', '손님이 차 안에서 쓰러짐. 119가 안 받음.\n다들 내려서 걸어감. 짐을 두고 간 사람이 많음.\n시동 끄고 문 열어 둠. 찾으러 오면 가져가세요.', 'x', '', '', 0],
+  truck: ['배송 메모', '정왕 철물: 말통 20개, 호스 10롤 납품 완료.\n시화 공구상사: 수동 펌프 5대 납품 완료.\n오동 편의점: 폭죽 2박스 납품 완료. (여름 물량을 벌써 받는다고 함)\n\n다음 배송지는 못 감. 길이 막힘.', 'x', '', '', 0],
+  rider: ['배달 앱 화면', '마지막 주문 3/1 23:52\n치킨 1, 콜라 1.25L\n요청 사항: "문 앞에 두고 벨 누르지 마세요. 밖에 이상한 사람 있어요."\n\n배달 완료를 못 눌렀다.', 'x', '', '', 0],
   post: ['도윤 선배의 포스트잇', '"랩에서 며칠 못 올라갈 듯. 냉장고 내 칸 건드리지 마라 ㅡㅡ\n급하면 5층 루멘바이오로 와. — 도윤"\n\n3월 1일에 쓴 거다.', 9, 'home', 'desk', 0],
   ra: ['9층 공지', '3/1 밤 10시부터 7층 아래로 내려가지 마세요.\n6층부터는 외부인도 드나드는 층입니다. 어제 스포츠플라자에서 누가 쓰러졌대요.\n물은 다목적실 정수기 쓰시고요.\n\n9층 층장', 9, 'lounge', 'counter', 0],
   share: ['냉장고에 붙은 종이', '먹을 거 여기 모아서 같이 나눠 먹어요!\n\n(다른 글씨) 누가 다 가져감\n(또 다른 글씨) 812호가 들고 가는 거 봄', 8, 'lounge', 'fridge', 0],
@@ -2720,6 +2776,7 @@ function pmDraw() {
   for (const b of S.wd || []) { if (b.d === 2 && !b.seen) continue; const q = sc(b.x, b.y); x.fillStyle = '#3d5a80'; x.fillRect(q[0] - 3.5, q[1] - 3.5, 7, 7); if (s >= 0.5) label(b.d ? '내려놓은 물건' : '떨어진 가방', q[0], q[1] - 10, 10.5, '#2c4463'); }
   if (s >= 0.3) { const seen = {}; for (const r of mR) { if (!r.n || r.c < (s < 0.8 ? 3 : 2) || r.len < 60) continue; const k = r.n + '|' + Math.round((r.p[0] - r.p[1]) * s / 170) + '|' + Math.round((r.p[0] + r.p[1]) * s / 170); if (seen[k]) continue; const P2 = r.p, m = (P2.length >> 2) << 1, a = sc(P2[Math.max(0, m - 2)], P2[Math.max(1, m - 1)]), b = sc(P2[m], P2[m + 1]); if (m < 2) continue; const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.font = '600 10px Pretendard, sans-serif'; const tw = x.measureText(r.n).width; if (cx < 0 || cx > w || cy < 0 || cy > h || !free(cx, cy, tw * Math.abs(Math.cos(ang)) + 12, tw * Math.abs(Math.sin(ang)) + 12)) continue; seen[k] = 1; x.save(); x.translate(cx, cy); x.rotate(ang); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 3; x.strokeText(r.n, 0, 0); x.fillStyle = '#6b6658'; x.fillText(r.n, 0, 0); x.restore(); } }
   if (s >= 1.0) { let n = 0; for (const b of mB2) { if (n > 70) break; const nm = b.n && b !== TIP ? b.n : s >= 2 && b.shops && b.shops.length ? bshops(b)[0].n : null; if (!nm || (b.area < 150 && s < 2.4)) continue; const q = sc(b.cx, b.cy); if (label(nm, q[0], q[1], b.n ? 10.5 : 9.5, b.n ? '#4a4f57' : '#7a6a52', 0)) n++; } }
+  if (S.fl.mapb) { x.strokeStyle = '#c8362b'; x.lineWidth = 2; for (const e of SPEC) { if (!e.veh || e.id.slice(0, 2) !== 'rb' || e.id.slice(-2) !== '_0') continue; const q = sc(e.x, e.y); x.beginPath(); x.moveTo(q[0] - 4, q[1] - 4); x.lineTo(q[0] + 4, q[1] + 4); x.moveTo(q[0] + 4, q[1] - 4); x.lineTo(q[0] - 4, q[1] + 4); x.stroke(); } }   // 안내 지도에 표시돼 있던 막힌 길
   if (s >= 1.4) for (const p of M.pois) { if (p.k !== 'bus') continue; const q = sc(p.x, p.y); if (q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue; x.fillStyle = '#3a5f8a'; x.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); }
   if (!has('lost')) { const a = pl.dir * Math.PI / 4, fx = Math.cos(a) - Math.sin(a), fy = Math.cos(a) + Math.sin(a), fl = Math.hypot(fx, fy) || 1;   // 내 위치와 바라보는 쪽
     if (S.scene === 'world') { x.fillStyle = 'rgba(47,111,176,.25)'; x.beginPath(); x.moveTo(mp[0], mp[1]); x.arc(mp[0], mp[1], 26, Math.atan2(fy, fx) - 0.5, Math.atan2(fy, fx) + 0.5); x.closePath(); x.fill(); }
@@ -2807,7 +2864,8 @@ function act2(k) {
 /* 바깥의 감염자: 저장하지 않고 주변에만 둔다. 역에 가까울수록 많다 */
 function worldTick(dt) {
   if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt;
-  const st = PLACES[0], ds = st ? Math.hypot(st.x - pl.x, st.y - pl.y) : 1500, want = S.fl.act1 ? Math.round(4 + 9 * (1 - Math.min(1, ds / 1500))) : 0;
+  const st = PLACES[0], ds = st ? Math.hypot(st.x - pl.x, st.y - pl.y) : 1500, want = S.fl.act1 ? Math.round(4 + 9 * (1 - Math.min(1, ds / 1500))) + (RIDE && VT[RIDE.t].noise > 6 && Math.abs(RS) > 2 ? 4 : 0) : 0, shell = RIDE && !VT[RIDE.t].open && RIDE.hp > 25;
+  if (LURE) { LURE.t -= dt; LURE.s = (LURE.s || 0) - dt; if (LURE.s <= 0) { LURE.s = LURE.al ? 0.5 : 0.35 + Math.random() * 0.5; const dd = Math.hypot(LURE.x - pl.x, LURE.y - pl.y); if (dd < 90) sfx(LURE.al ? 'alarm' : 'bang', clamp(1.2 - dd / 80, 0.15, 1)); for (const z of wz) if (Math.hypot(LURE.x - z.x, LURE.y - z.y) < 60) { z.st = 'chase'; z.mem = 3; } } if (LURE.t <= 0) LURE = null; }
   wzT -= dt;
   if (wzT <= 0) { wzT = 1.2;
     for (let i = wz.length - 1; i >= 0; i--) if (Math.hypot(wz[i].x - pl.x, wz[i].y - pl.y) > 75) wz.splice(i, 1);
@@ -2820,9 +2878,9 @@ function worldTick(dt) {
     const dx = pl.x - z.x, dy = pl.y - z.y, d = Math.hypot(dx, dy);
     if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
     if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
-    if (d < 16) { z.st = 'chase'; z.mem = 7; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
-    if (z.st === 'chase' && d < 0.8) { if (z.cd <= 0) zWind(z); continue; }
-    let vx, vy, sp; if (z.st === 'chase') { vx = dx / d; vy = dy / d; sp = 2.5; } else { z.wt -= dt; if (z.wt <= 0) { z.wt = 2 + Math.random() * 4; z.wa += (Math.random() - 0.5) * 2; } vx = Math.cos(z.wa); vy = Math.sin(z.wa); sp = 0.6; }
+    if (d < 16) { z.st = 'chase'; z.mem = 7; if (d < 1.8 && !shell) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); } else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
+    if (z.st === 'chase' && d < (shell ? 1.75 : RIDE ? 1.15 : 0.8)) { if (shell) { const h0 = RIDE.hp; RIDE.hp = Math.max(0, RIDE.hp - dt * 1.3); z.step += dt * 9; if (Math.random() < dt * 1.2) sfx('bang', 0.6); if (h0 > 25 && RIDE.hp <= 25) toast('창이 다 깨졌다. 이제 차 안도 안전하지 않다.', 3600); } else if (z.cd <= 0) zWind(z); continue; }
+    let vx, vy, sp; if (z.st === 'chase') { const lu = LURE && d > 4 && Math.hypot(LURE.x - z.x, LURE.y - z.y) < 70 ? LURE : null; if (lu) { const lx = lu.x - z.x, ly = lu.y - z.y, ld = Math.hypot(lx, ly) || 1; if (ld < 1.8) { z.step += dt * 5; continue; } vx = lx / ld; vy = ly / ld; } else { vx = dx / d; vy = dy / d; } sp = 2.5; } else { z.wt -= dt; if (z.wt <= 0) { z.wt = 2 + Math.random() * 4; z.wa += (Math.random() - 0.5) * 2; } vx = Math.cos(z.wa); vy = Math.sin(z.wa); sp = 0.6; }
     const nx = z.x + vx * sp * dt, ny = z.y + vy * sp * dt, bad = (x, y) => !!insideBuilding(x, y) || blocked(x, y);
     if (!bad(nx, ny)) { z.x = nx; z.y = ny; } else if (!bad(nx, z.y)) z.x = nx; else if (!bad(z.x, ny)) z.y = ny; else z.wa += 1.5;
     z.step += sp * dt / 1.6 * 6.283; z.dir = ((Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) % 8) + 8) % 8;
@@ -2833,6 +2891,337 @@ function drawWz(z) {
   const zp = zPos(z); blit(zSpr(z), zp[0], zp[1]); if (z.wu > 0) bangs.push([z.x, z.y]); if (z.hb > 0 && z.hp > 0) bars.push([z.x, z.y, z.hp / (z.mh || 100)]);
 }
 const propCache = new Map(), tmpP = [];
+/* ---------- 탈것 ----------
+   길가와 주차장의 차는 전부 진짜 물건이다: 문이 잠겼는지, 열쇠가 어디 있는지, 기름이 얼마나 남았는지가 차마다 다르다.
+   굴러가는 건 소리가 난다. 엔진 소리는 멀리까지 감염자를 깨운다. 자전거만 조용하다. */
+const VT = {
+  mini: { n: '경차', L: 3.6, W: 1.6, H: 1.5, max: 12, acc: 5, noise: 11, tank: 30, mpl: 190, room: 'car' },
+  sedan: { n: '승용차', L: 4.6, W: 1.8, H: 1.4, max: 15, acc: 6, noise: 12, tank: 50, mpl: 150, room: 'car' },
+  suv: { n: 'SUV', L: 4.6, W: 1.9, H: 1.65, max: 14, acc: 5.5, noise: 13, tank: 55, mpl: 125, room: 'car' },
+  taxi: { n: '택시', L: 4.6, W: 1.8, H: 1.5, max: 15, acc: 6, noise: 12, tank: 50, mpl: 150, room: 'taxi' },
+  truck: { n: '1톤 트럭', L: 5.0, W: 1.75, H: 2.0, max: 12, acc: 4, noise: 15, tank: 55, mpl: 110, room: 'truck', bed: '짐칸' },
+  van: { n: '승합차', L: 5.0, W: 1.9, H: 1.95, max: 13, acc: 4.5, noise: 14, tank: 60, mpl: 115, room: 'van' },
+  kid: { n: '어린이집 차', L: 5.0, W: 1.9, H: 1.95, max: 13, acc: 4.5, noise: 14, tank: 60, mpl: 115, room: 'kid' },
+  police: { n: '순찰차', L: 4.6, W: 1.8, H: 1.5, max: 16, acc: 6.5, noise: 12, tank: 50, mpl: 150, room: 'police' },
+  amb: { n: '구급차', L: 5.2, W: 1.9, H: 2.2, max: 14, acc: 5, noise: 14, tank: 60, mpl: 115, room: 'amb' },
+  bus: { n: '마을버스', L: 7.4, W: 2.3, H: 2.9, max: 0, acc: 0, noise: 0, tank: 0, mpl: 1, room: 'bus', fix: 1, bed: '승객 짐' },
+  moto: { n: '배달 오토바이', L: 1.9, W: 0.7, H: 1.3, max: 15, acc: 7, noise: 15, tank: 8, mpl: 320, room: 'moto', open: 1, bed: '배달통' },
+  kick: { n: '전동킥보드', L: 1.1, W: 0.5, H: 1.2, max: 6.2, acc: 5, noise: 4, tank: 100, mpl: 16, open: 1, elec: 1 },
+  bike: { n: '자전거', L: 1.7, W: 0.55, H: 1.05, max: 6.6, acc: 4, noise: 1.5, tank: 0, mpl: 1, open: 1, pedal: 1 },
+};
+const VCOL = [['#e9eaec', '흰색'], ['#2b2f35', '검은색'], ['#8d9297', '회색'], ['#b5332a', '빨간'], ['#3a5f8a', '파란'], ['#d9d6cf', '진주색'], ['#4f6f55', '초록'], ['#c9ccd0', '은색']];
+const VFIX = { taxi: [['#c9ccd0', '은색'], ['#e08a2c', '주황'], ['#e9eaec', '흰색']], truck: [['#e9eaec', '흰색'], ['#3f6fb0', '파란']], kid: [['#e9b62a', '노란']], police: [['#f1f2f4', '']], amb: [['#f1f2f4', '']], bus: [['#4f9a5a', '']], kick: [['#3fbf8f', '민트색'], ['#d9d13a', '노란'], ['#7a4fd0', '보라색']], bike: [['#3a5f8a', '파란'], ['#b5332a', '빨간'], ['#3fbf8f', '공유'], ['#2b2f35', '검은']], moto: [['#b5332a', '빨간'], ['#2b2f35', '검은'], ['#e9eaec', '흰']] };
+let RIDE = null, RS = 0, engT = 0, nzT = 0, drvT = 0, LURE = null, VMOV = [], SPEC = [], PUMPS = [];
+const vcolOf = v => (VFIX[v.t] || VCOL)[v.ci % (VFIX[v.t] || VCOL).length];
+const vname = v => { const c = vcolOf(v)[1]; return (c ? c + ' ' : '') + VT[v.t].n; };
+function vehMake(id, t, x, y, a, hv) {
+  const v = { veh: 1, pr: 30, id, t, x, y, a, v: hv, r: 1, ci: Math.floor(hv * 977) % 16 };
+  const T = VT[t], q = S.veh && S.veh[id]; if (q) return Object.assign(v, q);
+  const h2 = hash2(Math.round(x * 3) + 11, Math.round(y * 7)), h3 = hash2(Math.round(y * 5) + 3, Math.round(x * 11)), h4 = hash2(Math.round(x * 13), Math.round(y * 17) + 5);
+  v.hp = 100; v.hw = 0; v.br = 0; v.m = 0; v.key = 0; v.lk = 0; v.al = 0; v.f = 0; v.c = 0;
+  if (T.pedal) { v.c = h2 < 0.2 ? 1 : 0; v.lk = h3 < 0.45 ? 1 : 0; }                                   // 자전거: 바람 빠짐, 자물쇠
+  else if (T.elec) { v.lk = h3 < 0.5 ? 1 : 0; v.f = h2 < 0.3 ? 0 : Math.round(15 + h2 * 85); }          // 킥보드: 잠금, 배터리 %
+  else if (T.fix) v.c = 2;
+  else if (t === 'moto') { v.c = h2 < 0.7 ? 0 : 2; v.key = h3 < 0.32 ? 1 : 0; v.f = h4 < 0.3 ? 0 : +(1 + h4 * 6).toFixed(1); }
+  else { v.c = h2 < 0.52 ? 0 : h2 < 0.64 ? 1 : h2 < 0.92 ? 2 : 3;                                        // 멀쩡, 배터리 방전, 사고 난 차, 불탄 차
+    v.key = v.c === 3 ? 0 : h3 < 0.13 ? 1 : h3 < 0.29 ? 2 : h3 < 0.43 ? 3 : 0;                           // 꽂혀 있음, 차 안 어딘가, 근처에 떨어져 있음, 없음
+    v.lk = v.c >= 2 || v.key === 1 ? 0 : h4 < 0.8 ? 1 : 0; v.al = v.lk && hv * 7 % 1 < 0.3 ? 1 : 0;
+    v.f = v.c === 3 ? 0 : h4 * 3 % 1 < 0.35 ? +(h4 * 3).toFixed(1) : Math.round(3 + (h4 * 5 % 1) * 0.45 * T.tank); }
+  return v;
+}
+function vsave(v) { if (!S.veh) S.veh = {}; S.veh[v.id] = { t: v.t, ci: v.ci, x: +v.x.toFixed(2), y: +v.y.toFixed(2), a: +v.a.toFixed(3), c: v.c, lk: v.lk, key: v.key, al: v.al, f: +(+v.f).toFixed(2), hp: Math.round(v.hp), hw: v.hw, br: v.br, m: v.m, kd: v.kd, kg: v.kg, rk: v.rk }; }
+function vehReset() { propCache.clear(); VMOV = []; RIDE = null; RS = 0; LURE = null; if (!S.veh) S.veh = {}; if (!S.keys) S.keys = {}; vehSetup();
+  for (const id in S.veh) { const q = S.veh[id]; if (q.m) VMOV.push(vehMake(id, q.t, q.x, q.y, q.a, 0.5)); }
+  if (S.ride) { RIDE = VMOV.find(v => v.id === S.ride) || null; if (!RIDE) S.ride = null; } rideHud(); }
+const tmpV = [];
+function vehNear(x, y, r, out) {                        // 근처의 탈것들
+  out.length = 0; const c0 = Math.floor((x - r) / CELL), c1 = Math.floor((x + r) / CELL), d0 = Math.floor((y - r) / CELL), d1 = Math.floor((y + r) / CELL);
+  for (let cy = d0; cy <= d1; cy++) for (let cx = c0; cx <= c1; cx++) for (const e of propsOf(cx, cy)) if (e.veh && !e.m && Math.abs(e.x - x) < r + 4 && Math.abs(e.y - y) < r + 4) out.push(e);
+  for (const e of VMOV) if (Math.abs(e.x - x) < r + 4 && Math.abs(e.y - y) < r + 4) out.push(e);
+  return out;
+}
+function vehHit(v, px, py, pad) {                       // 점이 차 몸통(돌아간 네모) 안에 있나. 있으면 가장 가까운 바깥쪽으로 밀어낼 양을 cp에 적는다
+  const T = VT[v.t], ca = Math.cos(v.a), sa = Math.sin(v.a), dx = px - v.x, dy = py - v.y, f = dx * ca + dy * sa, r = -dx * sa + dy * ca, hl = T.L / 2 + pad, hw = T.W / 2 + pad;
+  if (Math.abs(f) >= hl || Math.abs(r) >= hw) return false;
+  const pf = hl - Math.abs(f), pr2 = hw - Math.abs(r); let nf = f, nr = r; if (pf < pr2) nf = Math.sign(f || 1) * hl; else nr = Math.sign(r || 1) * hw;
+  cp[0] = v.x + nf * ca - nr * sa; cp[1] = v.y + nf * sa + nr * ca; return true;
+}
+/* 상자를 쌓아 만든 모형. 축: x 오른쪽, y 앞, z 위. 단위 m */
+function vehBoxes(v, ride) {
+  const t = v.t, B = [], burnt = v.c === 3, wreck = v.c === 2 || burnt, H0 = hex(burnt ? '#3b3836' : vcolOf(v)[0]), col = wreck && !burnt ? H0.map(c => c * 0.86) : H0;
+  const dk = hex('#23262b'), tire = hex(burnt ? '#2a2826' : '#1d1f22'), hub = hex(burnt ? '#4a4643' : '#9aa0a6'), glass = hex(burnt || v.br ? '#20242a' : '#4d6274'), glassD = hex('#33414f'), lamp = hex(burnt ? '#4a4643' : '#f3e7b0'), red = hex(burnt ? '#4a4643' : '#c8362b'), white = hex('#f1f2f4'), grey = hex('#8d9297');
+  const add = (x, y, z, hx, hy, hz, c) => B.push([x, y, z, hx, hy, hz, c]);
+  const wheel = (x, y, r, w) => { if (burnt) { add(x, y, r * 0.5, w, r * 0.8, r * 0.5, tire); return; } add(x, y, r, w, r * 0.7, r, tire); add(x, y, r, w, r, r * 0.7, tire); add(x + Math.sign(x) * 0.02, y, r, w, r * 0.42, r * 0.42, hub); };
+  const lights = (w, yf, yr, z) => { for (const sd of [-1, 1]) { add(sd * (w - 0.25), yf, z, 0.2, 0.02, 0.08, lamp); add(sd * (w - 0.25), yr, z + 0.04, 0.22, 0.02, 0.07, red); } add(0, yf, z - 0.04, w * 0.42, 0.02, 0.07, dk); add(0, yf + 0.03, z - 0.2, 0.22, 0.012, 0.06, t === 'taxi' || t === 'bus' ? hex('#e9c84a') : white); add(0, yr - 0.03, z - 0.14, 0.22, 0.012, 0.06, white); };
+  if (t === 'mini' || t === 'sedan' || t === 'suv' || t === 'taxi' || t === 'police') {
+    const mini = t === 'mini', suv = t === 'suv', hl = mini ? 1.8 : 2.3, w = mini ? 0.8 : suv ? 0.95 : 0.9, bz = suv ? 0.6 : 0.54, bh = suv ? 0.32 : 0.27, top = bz + bh;
+    add(0, 0, bz, w, hl, bh, col); add(0, hl - 0.02, bz - bh + 0.1, w - 0.02, 0.07, 0.11, dk); add(0, -hl + 0.02, bz - bh + 0.1, w - 0.02, 0.07, 0.11, dk);
+    const cy = mini ? -0.12 : suv ? -0.42 : -0.25, chl = mini ? 1.2 : suv ? 1.78 : 1.15, ch = mini ? 0.31 : suv ? 0.35 : 0.28, cz = top + ch;
+    add(0, cy, cz, w - 0.07, chl, ch, col);
+    for (const sd of [-1, 1]) { add(sd * (w - 0.06), cy, cz + 0.02, 0.012, chl - 0.2, ch - 0.11, glass); add(sd * (w - 0.055), cy + (mini ? 0 : 0.05), cz + 0.02, 0.014, 0.05, ch - 0.09, col); add(sd * (w + 0.06), cy + chl - 0.22, top + 0.16, 0.07, 0.05, 0.05, col); }
+    add(0, cy + chl + 0.01, cz + 0.01, w - 0.17, 0.02, ch - 0.09, glass); add(0, cy + chl + 0.14, top + 0.07, w - 0.15, 0.13, 0.07, glassD); add(0, cy - chl - 0.01, cz + 0.01, w - 0.17, 0.02, ch - 0.09, glass);
+    lights(w, hl + 0.01, -hl - 0.01, bz + 0.1);
+    const wr = suv ? 0.36 : mini ? 0.28 : 0.31, wy = hl - (mini ? 0.62 : 0.85); for (const sx of [-1, 1]) for (const sy of [-1, 1]) if (!(wreck && sx < 0 && sy > 0)) wheel(sx * (w - 0.04), sy * wy, wr, 0.11);
+    if (suv) for (const sd of [-1, 1]) add(sd * 0.68, cy, cz + ch + 0.02, 0.03, chl - 0.4, 0.02, dk);
+    if (t === 'taxi') add(0, cy + 0.1, cz + ch + 0.07, 0.2, 0.09, 0.07, hex('#f2d24a'));
+    if (t === 'police') { for (const sd of [-1, 1]) add(sd * (w + 0.006), 0, bz + 0.03, 0.006, hl - 0.25, 0.08, hex('#2f5fb0')); add(-0.24, cy + 0.1, cz + ch + 0.05, 0.22, 0.08, 0.05, hex('#c8362b')); add(0.24, cy + 0.1, cz + ch + 0.05, 0.22, 0.08, 0.05, hex('#2f5fb0')); }
+    if (wreck && !burnt) add(0, hl - 0.75, top + 0.12, w - 0.1, 0.5, 0.025, col.map(c => c * 0.8));   // 들린 보닛
+  } else if (t === 'van' || t === 'kid' || t === 'amb') {
+    const hl = t === 'amb' ? 2.6 : 2.5, w = 0.95, top = t === 'amb' ? 2.1 : 1.88;
+    add(0, -0.18, (0.3 + top) / 2, w, hl - 0.18, (top - 0.3) / 2, col); add(0, hl - 0.2, 0.74, w - 0.02, 0.2, 0.44, col); add(0, hl, 0.42, w - 0.02, 0.06, 0.12, dk); add(0, -hl, 0.42, w - 0.02, 0.06, 0.12, dk);
+    add(0, hl - 0.34, 1.5, w - 0.13, 0.02, 0.27, glass); add(0, hl - 0.2, 1.21, w - 0.1, 0.16, 0.04, glassD);
+    for (const sd of [-1, 1]) { add(sd * (w + 0.006), t === 'amb' ? 1.6 : -0.1, 1.48, 0.008, t === 'amb' ? 0.5 : 1.95, 0.22, glass); add(sd * (w + 0.08), hl - 0.55, 1.3, 0.07, 0.05, 0.07, dk);
+      if (t === 'kid') add(sd * (w + 0.01), -0.3, 0.95, 0.006, 1.8, 0.07, hex('#2b2f35'));
+      if (t === 'amb') { add(sd * (w + 0.01), -0.3, 1.0, 0.006, 2.0, 0.09, hex('#c8362b')); add(sd * (w + 0.012), -0.9, 1.5, 0.006, 0.22, 0.07, hex('#2f8f5a')); add(sd * (w + 0.012), -0.9, 1.5, 0.006, 0.07, 0.22, hex('#2f8f5a')); } }
+    add(0, -hl - 0.005, 1.5, w - 0.2, 0.012, 0.24, glass); lights(w, hl + 0.01, -hl - 0.01, 0.72);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) if (!(wreck && sx > 0 && sy > 0)) wheel(sx * (w - 0.04), sy * (hl - 0.95), 0.33, 0.12);
+    if (t === 'kid') add(0, 0.4, top + 0.07, 0.34, 0.14, 0.07, hex('#f1f2f4'));
+    if (t === 'amb') { add(-0.3, 1.4, top + 0.05, 0.25, 0.09, 0.05, hex('#c8362b')); add(0.3, 1.4, top + 0.05, 0.25, 0.09, 0.05, hex('#2f5fb0')); }
+  } else if (t === 'truck') {
+    const w = 0.86, bedc = hex(burnt ? '#3b3836' : '#5a6570');
+    add(0, -0.5, 0.52, 0.5, 1.95, 0.1, dk); add(0, 1.78, 1.2, w, 0.72, 0.74, col); add(0, 2.5, 0.52, w - 0.02, 0.05, 0.12, dk);
+    add(0, 2.505, 1.5, w - 0.12, 0.012, 0.27, glass); for (const sd of [-1, 1]) { add(sd * (w + 0.006), 1.95, 1.52, 0.008, 0.42, 0.23, glass); add(sd * (w + 0.1), 2.3, 1.45, 0.07, 0.05, 0.1, dk); }
+    add(0, -0.78, 0.82, w, 1.76, 0.06, bedc); for (const sd of [-1, 1]) add(sd * (w - 0.03), -0.78, 1.03, 0.03, 1.76, 0.16, bedc); add(0, -2.51, 1.03, w, 0.03, 0.16, bedc); add(0, 0.95, 1.2, w, 0.03, 0.34, bedc);
+    lights(w, 2.52, -2.55, 0.75);
+    for (const sx of [-1, 1]) { if (!(wreck && sx < 0)) wheel(sx * (w - 0.05), 1.65, 0.3, 0.11); wheel(sx * (w - 0.05), -1.5, 0.3, 0.13); }
+    if (!burnt) { const k = v.ci % 3; if (k === 0) add(0, -0.9, 1.3, w - 0.1, 1.5, 0.22, hex('#2d5fa8')); else if (k === 1) { add(-0.35, -0.3, 1.13, 0.4, 0.5, 0.25, hex('#c4a574')); add(0.3, -1.3, 1.08, 0.45, 0.6, 0.2, hex('#b8996a')); add(0.4, -0.2, 1.05, 0.3, 0.35, 0.17, hex('#d2b684')); } }
+  } else if (t === 'bus') {
+    const w = 1.15, hl = 3.7; add(0, 0, 1.62, w, hl, 1.3, col); add(0, 0, 0.5, w - 0.03, hl - 0.05, 0.2, hex('#3a3f46')); add(0, 0, 2.95, w - 0.2, hl - 0.6, 0.06, hex('#d9d6cf'));
+    for (const sd of [-1, 1]) { add(sd * (w + 0.006), -0.2, 2.0, 0.008, hl - 0.7, 0.4, glass); add(sd * (w + 0.008), 0, 1.25, 0.006, hl - 0.2, 0.06, hex('#f1f2f4')); for (let k = -2; k <= 2; k++) add(sd * (w + 0.01), k * 1.25 - 0.2, 2.0, 0.006, 0.04, 0.4, col); }
+    add(w + 0.01, hl - 1.1, 1.3, 0.006, 0.42, 0.92, hex('#2b3038')); add(0, hl + 0.005, 2.0, w - 0.12, 0.012, 0.5, glass); add(0, hl + 0.007, 2.68, w - 0.3, 0.012, 0.11, hex('#1d1f22')); add(0, -hl - 0.005, 2.1, w - 0.2, 0.012, 0.38, glass);
+    lights(w, hl + 0.01, -hl - 0.01, 0.9); for (const sx of [-1, 1]) { wheel(sx * (w - 0.05), hl - 1.5, 0.42, 0.14); wheel(sx * (w - 0.05), -hl + 1.7, 0.42, 0.14); }
+  } else if (t === 'moto') {
+    wheel(0.001, 0.62, 0.27, 0.07); wheel(0.001, -0.62, 0.27, 0.08); add(0, 0.02, 0.5, 0.15, 0.42, 0.15, col); add(0, 0.3, 0.72, 0.17, 0.2, 0.2, col); add(0, -0.25, 0.76, 0.15, 0.32, 0.05, dk);
+    add(0, 0.55, 0.82, 0.035, 0.05, 0.3, grey); add(0, 0.5, 1.1, 0.3, 0.03, 0.03, dk); add(0, 0.64, 0.95, 0.09, 0.03, 0.08, lamp); add(0, -0.86, 0.6, 0.08, 0.03, 0.05, red);
+    if (v.c !== 2) add(0, -0.66, 1.03, 0.25, 0.23, 0.23, hex(v.ci % 2 ? '#f1f2f4' : '#c8362b')); else add(0.2, -0.5, 0.2, 0.3, 0.25, 0.2, hex('#f1f2f4'));
+  } else if (t === 'kick') {
+    add(0, 0, 0.14, 0.09, 0.42, 0.03, dk); add(0, 0, 0.18, 0.07, 0.26, 0.02, col); add(0, 0.47, 0.1, 0.04, 0.1, 0.1, tire); add(0, -0.45, 0.1, 0.04, 0.1, 0.1, tire);
+    add(0, 0.44, 0.62, 0.03, 0.03, 0.48, col); add(0, 0.44, 1.1, 0.24, 0.03, 0.03, dk); add(0, 0.47, 0.98, 0.05, 0.03, 0.06, hex('#2b2f35'));
+  } else {
+    const basket = v.ci % 4 === 2; for (const y of [0.52, -0.52]) { add(0, y, 0.34, 0.022, 0.24, 0.34, tire); add(0, y, 0.34, 0.022, 0.34, 0.24, tire); add(0, y, 0.34, 0.026, 0.2, 0.2, hex('#b9bec3')); }
+    add(0, 0.02, 0.56, 0.03, 0.44, 0.035, col); add(0, -0.12, 0.42, 0.03, 0.2, 0.035, col); add(0, -0.22, 0.78, 0.022, 0.022, 0.2, grey); add(0, -0.24, 0.99, 0.07, 0.13, 0.03, dk);
+    add(0, 0.42, 0.8, 0.022, 0.022, 0.27, grey); add(0, 0.42, 1.07, 0.24, 0.022, 0.022, dk); if (basket) add(0, 0.62, 0.9, 0.15, 0.1, 0.1, grey);
+    if (v.c === 1) add(0, -0.52, 0.06, 0.05, 0.3, 0.05, tire);
+  }
+  if (ride && VT[t].open) {                             // 탄 사람
+    const R = bodyBoxes(0, 0, 0, 'p1'), P = C;
+    if (t === 'kick') for (const q of R) B.push([q[0], q[1] - 0.08, q[2] + 0.19, q[3], q[4], q[5], q[6]]);
+    else { const seat = t === 'moto' ? 0.8 : 1.0, dz = seat - 0.8, dy = t === 'moto' ? -0.2 : -0.2;
+      for (const q of R) if (q[2] > 0.82) B.push([q[0], q[1] + dy + (q[2] - 0.8) * 0.16, q[2] + dz, q[3], q[4], q[5], q[6]]);
+      for (const sd of [-1, 1]) { add(sd * 0.13, dy + 0.18, seat + 0.02, 0.075, 0.2, 0.075, P.pants); add(sd * 0.15, dy + 0.34, seat - 0.24, 0.065, 0.075, 0.22, P.pants); add(sd * 0.15, dy + 0.4, seat - 0.5, 0.07, 0.12, 0.045, P.shoe); } }
+  }
+  return B;
+}
+function renderBoxes(zb, phi, B, R, Hm) {               // 사람 그리는 것과 같은 방식(상자에 빛을 쏴 맨 앞 면을 찍는다)인데, 상자마다 자기가 걸치는 점만 본다
+  const hw = Math.ceil(1.42 * R * zb) + 3, top = Math.ceil((0.71 * R + Hm * HK) * zb) + 3, bot = Math.ceil(0.71 * R * zb) + 3, w = hw * 2, h = top + bot;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data;
+  const fx = Math.cos(phi), fy = Math.sin(phi), rx = -fy, ry = fx, dl = [rx + ry, fx + fy, 1 / HK], dep = new Float32Array(w * h).fill(-1e9), sg0 = Math.sign(dl[0]), sg1 = Math.sign(dl[1]);
+  const sh0 = 0.7 + 0.28 * Math.max(0, rx * sg0 * -0.5547 + ry * sg0 * 0.832), sh1 = 0.7 + 0.28 * Math.max(0, fx * sg1 * -0.5547 + fy * sg1 * 0.832);
+  for (const q of B) {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let k = 0; k < 8; k++) { const r = q[0] + (k & 1 ? q[3] : -q[3]), f = q[1] + (k & 2 ? q[4] : -q[4]), z = q[2] + (k & 4 ? q[5] : -q[5]), gx = r * rx + f * fx, gy = r * ry + f * fy, sx = (gx - gy) * zb + hw, sy = (gx + gy) / 2 * zb - z * HK * zb + top; if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy; }
+    const px0 = Math.max(0, Math.floor(x0) - 1), px1 = Math.min(w - 1, Math.ceil(x1) + 1), py0 = Math.max(0, Math.floor(y0) - 1), py1 = Math.min(h - 1, Math.ceil(y1) + 1), c0 = q[6];
+    for (let py = py0; py <= py1; py++) for (let px = px0; px <= px1; px++) {
+      const a = (px - hw + 0.5) / zb, b = 2 * (py - top + 0.5) / zb, gx = (a + b) / 2, gy = (b - a) / 2, o0 = gx * rx + gy * ry, o1 = gx * fx + gy * fy;
+      let t0 = -1e9, t1 = 1e9, ax = 0, ta, tb, lo, hi;
+      if (Math.abs(dl[0]) < 1e-9) { if (Math.abs(o0 - q[0]) > q[3]) continue; } else { ta = (q[0] - q[3] - o0) / dl[0]; tb = (q[0] + q[3] - o0) / dl[0]; lo = ta < tb ? ta : tb; hi = ta < tb ? tb : ta; if (lo > t0) t0 = lo; if (hi < t1) { t1 = hi; ax = 0; } }
+      if (Math.abs(dl[1]) < 1e-9) { if (Math.abs(o1 - q[1]) > q[4]) continue; } else { ta = (q[1] - q[4] - o1) / dl[1]; tb = (q[1] + q[4] - o1) / dl[1]; lo = ta < tb ? ta : tb; hi = ta < tb ? tb : ta; if (lo > t0) t0 = lo; if (hi < t1) { t1 = hi; ax = 1; } }
+      ta = (q[2] - q[5]) / dl[2]; tb = (q[2] + q[5]) / dl[2]; if (ta > t0) t0 = ta; if (tb < t1) { t1 = tb; ax = 2; }
+      const i = py * w + px; if (t0 > t1 || t1 <= dep[i]) continue; dep[i] = t1;
+      const sh = ax === 2 ? 1.08 : ax === 0 ? sh0 : sh1, j = i * 4; d[j] = Math.min(255, c0[0] * sh); d[j + 1] = Math.min(255, c0[1] * sh); d[j + 2] = Math.min(255, c0[2] * sh); d[j + 3] = 255;
+    }
+  }
+  outline(d, w, h, 27, 30, 36); x.putImageData(im, 0, 0); return { c, ox: hw, oy: top };
+}
+function vehSprOf(v, ride, force) {                     // 16방향. 한 장에 하나씩만 새로 그리고, 아직 없으면 비슷한 방향 그림으로 때운다
+  const di = ((Math.round(v.a / (Math.PI / 8)) % 16) + 16) % 16, base = v.t + '|' + v.ci + '|' + v.c + (v.br ? 'b' : '') + '|' + (ride ? 1 : 0) + '|', k = 'veh|' + base + di; let s = SET.SC.get(k);
+  if (!s) { if (!force && sprMs > 2.5) { for (let j = 1; j < 9; j++) { s = SET.SC.get('veh|' + base + ((di + j) % 16)) || SET.SC.get('veh|' + base + ((di + 16 - j) % 16)); if (s) return s; } return null; }
+    const t0 = performance.now(), T = VT[v.t]; s = renderBoxes(sprZ, di * Math.PI / 8, vehBoxes(v, ride), Math.hypot(T.L / 2, T.W / 2) + (ride ? 0.25 : 0.08), T.H + (ride && v.t !== 'moto' ? 0.9 : ride ? 0.55 : 0.12)); sprMs += performance.now() - t0; SET.SC.set(k, s); }
+  return s;
+}
+function vehShadow(v) { const T = VT[v.t], ca = Math.cos(v.a), sa = Math.sin(v.a), hl = T.L / 2 + 0.1, hw = T.W / 2 + 0.1, ox = 0.28, oy = 0.28; ground(); g.fillStyle = 'rgba(20,26,34,.26)'; g.beginPath();
+  g.moveTo(v.x + ox + ca * hl - sa * hw, v.y + oy + sa * hl + ca * hw); g.lineTo(v.x + ox - ca * hl - sa * hw, v.y + oy - sa * hl + ca * hw); g.lineTo(v.x + ox - ca * hl + sa * hw, v.y + oy - sa * hl - ca * hw); g.lineTo(v.x + ox + ca * hl + sa * hw, v.y + oy + sa * hl - ca * hw); g.fill(); screen(); }
+function drawVeh(v) {
+  vehShadow(v); const s = vehSprOf(v, false);
+  if (s) blit(s, v.x, v.y); else { const T = VT[v.t], r = Math.max(T.L, T.W) * 0.36; box(v.x - r, v.y - r, v.x + r, v.y + r, 0.25, Math.min(1.2, T.H * 0.6), v.c === 3 ? '#3b3836' : vcolOf(v)[0]); }
+  if (LURE && LURE.v === v) bangs.push([v.x, v.y]);
+}
+/* 차에 딸린 수납: 트렁크(짐칸·배달통)와 조수석 수납함 */
+const vcont = (v, k) => ({ id: 'v' + v.id + k, room: VT[v.t].room, cont: k === 't' ? 'trunk' : 'glove', label: vname(v) + ' ' + (k === 't' ? VT[v.t].bed || '트렁크' : '수납함') });
+const VNOTE = { taxi: 'taxi', kid: 'kidvan', police: 'patrol', amb: 'amb', bus: 'bus', truck: 'truck', moto: 'rider' };
+function vehOpen(v, k) { const o = vcont(v, k), fresh = !S.conts[o.id], L = lootOf(o); if (fresh && VNOTE[v.t] && (k === 'g' || VT[v.t].open || VT[v.t].fix) && !S.notes[VNOTE[v.t]] && !S.fl['vn' + v.t]) { S.fl['vn' + v.t] = 1; L.push('n:' + VNOTE[v.t]); } if (fresh && k === 'g' && v.key === 2 && !v.kg) { v.kg = 1; L.push(keyOf(v)); vsave(v); } sfx('open'); openSheet(o); }
+const keyOf = v => { if (!S.keys) S.keys = {}; S.keys[v.id] = vname(v); return 'ck:' + v.id; };
+const hasKey = v => S.inv.indexOf('ck:' + v.id) >= 0;
+const canStart = v => v.key === 1 || v.hw || hasKey(v);
+const fuelWord = v => { const T = VT[v.t]; if (T.pedal) return ''; if (T.elec) return '배터리 ' + Math.round(v.f) + '%'; const r = v.f / T.tank; return v.f < 0.3 ? '기름 없음' : '기름 ' + (v.f < 10 ? v.f.toFixed(1) : Math.round(v.f)) + 'L' + (r < 0.15 ? ' (바닥)' : ''); };
+function vmenu(v) {
+  const T = VT[v.t], I = id => S.inv.indexOf(id), has = id => I(id) >= 0, close = () => { $('talk').style.display = 'none'; TK = null; save(); }; if (sheetOpen) closeSheet();
+  TK = { veh: v }; const cv2 = $('tkp'), x = cv2.getContext('2d'); cv2.width = 44; cv2.height = 58; x.imageSmoothingEnabled = false; x.clearRect(0, 0, 44, 58);
+  { const keep = [v.a, sprZ, SET]; v.a = Math.PI / 4; useSprites(T.L > 3 ? 5 : 12); const s = vehSprOf(v, false, true); x.drawImage(s.c, 22 - s.ox, 36 - s.oy + (T.L > 3 ? 0 : 12)); v.a = keep[0]; sprZ = keep[1]; SET = keep[2]; }
+  const st = [], B = [], gas = !T.elec && !T.pedal && !T.fix, dead = v.hp <= 0, enc = !T.open && !T.fix;
+  let txt = '';
+  if (v.c === 3) txt = '불에 타서 뼈대만 남았다. 건질 게 없다.';
+  else if (T.fix) txt = '시동이 꺼진 채 서 있다. 문은 열려 있고 좌석에 짐이 그대로 있다.';
+  else if (v.c === 2) txt = T.open ? '넘어져서 앞바퀴가 휘었다. 탈 수는 없다.' : '어디를 들이받고 멈춘 차다. 창이 깨져 있어서 안을 뒤질 수는 있다.';
+  else if (T.pedal) txt = v.c === 1 ? '바퀴에 바람이 빠졌다. 자전거 펌프가 있으면 탈 수 있다.' : v.lk ? '자물쇠로 묶여 있다.' : '멀쩡하다. 소리가 거의 안 난다.';
+  else if (T.elec) txt = v.lk ? '앱으로 푸는 잠금이 걸려 있다. 바퀴가 안 돈다.' : v.f < 1 ? '배터리가 다 됐다.' : '켜진다. 모터 소리가 조금 난다.';
+  else if (v.lk) txt = '문이 잠겨 있다.' + (hasKey(v) ? ' 이 차 열쇠가 있다.' : '');
+  else if (dead) txt = '엔진이 퍼졌다. 공구 세트가 있으면 한 번은 살릴 수 있다.';
+  else if (v.c === 1) txt = '문은 열리는데 시동이 안 걸린다. 배터리가 나갔다.';
+  else txt = v.key === 1 ? '열쇠가 꽂혀 있다.' : v.hw ? '시동선을 따 놓은 차다.' : hasKey(v) ? '이 차 열쇠가 있다.' : '문은 열린다. 열쇠는 안 보인다.';
+  if (gas && v.c !== 3) st.push(fuelWord(v)); if (T.elec) st.push(fuelWord(v)); if (enc && v.c < 2) st.push('차체 ' + Math.round(v.hp) + '%'); if (v.al && v.lk) st.push('경보기 달림');
+  const go = (sec, lab, fn, r) => { close(); if (r) noise(pl.x, pl.y, r, true); startBusy(sec, fn, 'veh' + v.id, lab); };
+  if (v.c !== 3) {
+    if (enc && v.lk) {
+      if (hasKey(v)) B.push(['열쇠로 열기', () => { v.lk = 0; vsave(v); sfx('door'); vmenu(v); }, 1]);
+      B.push(['창문 깨고 열기', () => { const w = eqOf() || ['hammer', 'crowbar', 'wrench', 'bat', 'pipe', 'axe', 'ext', 'dumbbell', 'driver'].find(has); if (!w) { toast('맨손으로는 안 깨진다. 단단한 걸 들어야 한다.'); return; }
+        close(); sfx('glass'); noise(pl.x, pl.y, 16, true); v.lk = 0; v.br = 1; if (v.al) { v.al = 0; LURE = { x: v.x, y: v.y, t: 22, v, al: 1 }; toast('경보기가 울린다. 동네 감염자가 전부 이 차로 온다. 지금 빠져야 한다.', 4600); logAdd(vname(v) + ' 창을 깼더니 경보기가 울렸다.'); } else toast('창이 깨졌다. 손을 넣어 문을 열었다.'); vsave(v); save(); }]);
+    } else {
+      const usable = v.c === 0 && !dead;
+      if (T.pedal) { if (v.c === 1) B.push(['바람 넣기', () => { if (!has('tirepump')) return toast('자전거 펌프가 없다.'); go(6, '바람 넣는 중', () => { v.c = 0; vsave(v); toast('바퀴가 탱탱해졌다.'); }); }]);
+        else if (v.lk) B.push(['자물쇠 부수기', () => { const w = ['crowbar', 'axe', 'hammer', 'pipe', 'wrench'].find(has); if (!w) return toast('빠루나 망치 같은 게 있어야 한다.'); go(5, '자물쇠 부수는 중', () => { v.lk = 0; vsave(v); sfx('bang'); noise(pl.x, pl.y, 10, true); toast('자물쇠가 떨어졌다.'); }, 10); }]);
+        else B.push(['타기', () => { close(); mount(v); }, 1]); }
+      else if (T.elec) { if (v.lk) B.push(['잠금 장치 뜯기', () => { if (!has('driver')) return toast('드라이버가 있으면 제어함을 뜯을 수 있다.'); go(7, '제어함 뜯는 중', () => { v.lk = 0; vsave(v); toast('잠금이 풀렸다.'); }, 4); }]);
+        else if (v.f >= 1) B.push(['타기', () => { close(); mount(v); }, 1]);
+        if (has('powerbank') && v.f < 70) B.push(['보조배터리로 충전', () => go(5, '충전하는 중', () => { S.inv.splice(I('powerbank'), 1); v.f = Math.min(100, v.f + 40); vsave(v); toast('보조배터리 하나를 다 썼다. 배터리 ' + Math.round(v.f) + '%.'); })]); }
+      else if (!T.fix) {
+        if (usable && canStart(v)) B.push([v.f < 0.3 ? '타기 (기름 없음)' : '타고 시동 걸기', () => { close(); if (v.f < 0.3) return toast('시동은 걸리는데 금방 꺼진다. 기름이 없다.', 3200); mount(v); }, 1]);
+        else if (usable) B.push(['시동선 따 보기', () => { if (!has('driver')) return toast('드라이버가 있어야 핸들 밑을 뜯는다.'); const p = 0.4 + (has('bookcircuit') ? 0.3 : 0) + (S.fl.hwN ? 0.15 : 0);
+          go(8, '시동선 따는 중', () => { if (Math.random() < p) { v.hw = 1; S.fl.hwN = 1; vsave(v); sfx('starter'); toast('걸렸다. 이제 이 차는 열쇠 없이 움직인다.', 3200); logAdd(vname(v) + ' 시동선을 땄다.'); } else { sfx('horn'); noise(pl.x, pl.y, 18, true); toast('선을 잘못 건드려서 경적이 울렸다. 다시 해 볼 수는 있다.' + (has('bookcircuit') ? '' : ' 회로이론 책이 있으면 덜 헤맨다.'), 4200); } }, 3); }]);
+        if (v.c === 1 || dead) B.push(['공구 세트로 수리', () => { if (!has('carkit')) return toast('차량 공구 세트가 없다. 트럭 짐칸이나 트렁크에 가끔 있다.', 3400); go(12, '수리하는 중', () => { S.inv.splice(I('carkit'), 1); if (v.c === 1) v.c = 0; v.hp = Math.max(v.hp, 60); vsave(v); toast(v.c === 0 ? '시동이 걸릴 것 같다.' : '고쳤다.'); logAdd(vname(v) + '를 손봤다.'); }, 6); }]);
+      }
+      if (!T.elec && !T.pedal) { B.push([T.bed || '트렁크', () => { close(); vehOpen(v, 't'); }]); if (enc) B.push(['수납함', () => { close(); vehOpen(v, 'g'); }]); }
+      if (gas) {
+        if ((has('jerryg') || has('jerryh')) && v.f < T.tank - 1) B.push(['말통 기름 넣기', () => go(5, '기름 붓는 중', () => { const k = has('jerryg') ? 'jerryg' : 'jerryh'; S.inv[I(k)] = 'jerry0'; v.f = Math.min(T.tank, v.f + (k === 'jerryg' ? 10 : 5)); vsave(v); sfx('pour'); toast('부었다. ' + fuelWord(v) + '.'); })]);
+        if (has('jerry0') && v.f >= 3) B.push(['기름 빼기', () => { if (!has('hose')) return toast('호스가 없다. 호스와 빈 말통이 같이 있어야 한다.'); go(9, '기름 빼는 중', () => { const n = Math.min(10, v.f), k = n >= 8 ? 'jerryg' : 'jerryh'; S.inv[I('jerry0')] = k; v.f = Math.max(0, v.f - (k === 'jerryg' ? 10 : 5)); vsave(v); sfx('pour'); toast('말통에 ' + (k === 'jerryg' ? '10' : '5') + '리터쯤 받았다.'); }); }]);
+      }
+    }
+  }
+  B.push(['닫기', close]);
+  $('tkn').textContent = vname(v); $('tkr').textContent = st.join(' · ') || ' '; $('tkt').textContent = txt; $('tkq').style.display = 'none';
+  const E = $('tkb'); E.textContent = ''; for (const b of B) { const e = document.createElement('button'); e.type = 'button'; e.textContent = b[0]; if (b[2]) e.className = 'pri'; e.addEventListener('click', () => { sfx('ui'); b[1](); }); E.appendChild(e); }
+  $('talk').style.display = 'flex';
+  if (v.key === 3 && !v.kd) { v.kd = 1; const a = v.a + 2, d = 3 + v.v * 3; if (!S.wd) S.wd = []; S.wd.push({ x: v.x + Math.cos(a) * d, y: v.y + Math.sin(a) * d, n: '떨어진 손가방', d: 2, L: [keyOf(v), 'wipes', 'coins'] }); vsave(v); }
+}
+function rideHud() { const e = $('drv'); if (!e) return; e.style.display = RIDE ? 'block' : 'none'; const r = $('run'); if (r) r.lastElementChild.textContent = RIDE && !VT[RIDE.t].open ? '경적' : RIDE ? '따릉' : '달리기'; }
+function mount(v) {
+  if (hold) return toast('들고 있는 걸 먼저 내려놓는다.');
+  if (!v.m) { v.m = 1; for (const T of propCache.values()) { const i = T.indexOf(v); if (i >= 0) T.splice(i, 1); } VMOV.push(v); }
+  RIDE = v; S.ride = v.id; RS = 0; pl.x = v.x; pl.y = v.y; pl.run = false; $('run').className = 'rb'; const T = VT[v.t];
+  if (!T.open) { sfx('starter'); setTimeout(() => sfx('vroom'), 520); noise(v.x, v.y, 14, true); }
+  if (!S.fl.rode) { S.fl.rode = 1; toast(T.pedal ? '스틱을 미는 쪽으로 간다. 조용해서 감염자가 잘 모른다.' : T.elec ? '스틱을 미는 쪽으로 간다. 부딪히면 넘어진다.' : '스틱을 미는 쪽으로 간다. 엔진 소리를 듣고 감염자가 따라온다. 멈추면 금방 둘러싸인다.', 5200); }
+  logAdd(vname(v) + (T.open ? '에 올라탔다.' : '에 탔다.')); vsave(v); rideHud(); save();
+}
+function dismount(fall) {
+  const v = RIDE; if (!v) return; const T = VT[v.t], hw = T.W / 2 + 0.75;
+  for (const [a, d] of [[Math.PI / 2, hw], [-Math.PI / 2, hw], [Math.PI, T.L / 2 + 0.8], [0, T.L / 2 + 0.8]]) { const x = v.x + Math.cos(v.a + a) * d, y = v.y + Math.sin(v.a + a) * d; if (!blocked(x, y) && !insideBuilding(x, y)) { pl.x = x; pl.y = y; break; } }
+  RIDE = null; S.ride = null; RS = 0; vsave(v); rideHud(); if (!fall && !T.open) sfx('door'); save();
+}
+function vblock(v, x, y) {                              // 차가 이 자리에 갈 수 있나
+  if (blocked(x, y) || insideBuilding(x, y)) return true;
+  for (const o of vehNear(x, y, 5, tmpV)) if (o !== v && vehHit(o, x, y, VT[v.t].W / 2 - 0.1)) return true;
+  return false;
+}
+function driveTick(ix, iy, m, dt) {
+  const v = RIDE, T = VT[v.t]; pl.moving = false; let wx = 0, wy = 0;
+  if (m > 0.2) { const nx = ix / m, ny = iy / m; wx = nx * 0.5 + ny; wy = -nx * 0.5 + ny; const wl = Math.hypot(wx, wy); wx /= wl; wy /= wl; }
+  const power = v.hp > 0 && (T.pedal ? S.fatigue > 4 : v.f > 0), road = nearRoad(v.x, v.y, 1.5, 0), vmax = T.max * (road ? 1 : T.open ? 0.7 : 0.5) * (v.hp < 30 ? 0.6 : 1); let tgt = 0;
+  if (m > 0.2 && power) {
+    const ta = Math.atan2(wy, wx); let df = Math.atan2(Math.sin(ta - v.a), Math.cos(ta - v.a));
+    if (!T.open && Math.abs(df) > 2.3 && RS < 2.5) { tgt = -3.2; const d2 = Math.atan2(Math.sin(ta + Math.PI - v.a), Math.cos(ta + Math.PI - v.a)); v.a += clamp(d2, -1.8 * dt, 1.8 * dt) * Math.min(1, Math.abs(RS) / 1.2); }   // 반대로 밀면 후진
+    else { tgt = vmax * Math.min(1, m) * (Math.abs(df) > 1.2 ? 0.45 : 1); const tr = (T.open ? 3.8 : 2.5) * Math.min(1, (Math.abs(RS) + (T.open ? 1.6 : 0.25)) / 3); v.a += clamp(df, -tr * dt, tr * dt); }
+  }
+  RS += clamp(tgt - RS, -(RS > 0.2 ? 11 : T.acc * 0.7) * dt, (RS < -0.2 ? 11 : T.acc) * dt);
+  const step = RS * dt, ca = Math.cos(v.a), sa = Math.sin(v.a), sg = RS >= 0 ? 1 : -1, nx = v.x + ca * step, ny = v.y + sa * step, fx0 = nx + ca * sg * (T.L / 2 - 0.25), fy0 = ny + sa * sg * (T.L / 2 - 0.25);
+  if (Math.abs(RS) > 0.05 && (vblock(v, fx0, fy0) || vblock(v, nx, ny))) {
+    const hit = Math.abs(RS); if (hit > 3.5) { sfx('crash'); noise(v.x, v.y, 20, true); if (T.open) { S.hp -= hit * 1.6; hitT = 0.5; toast('들이받고 넘어졌다.'); RS = 0; dismount(true); return; } v.hp -= (hit - 3) * 2.4; if (v.hp <= 0) { v.hp = 0; toast('엔진에서 김이 난다. 차가 퍼졌다.', 3600); } }
+    RS = -RS * 0.2;
+  } else { v.x = nx; v.y = ny; }
+  pl.x = v.x; pl.y = v.y; pl.dir = dir8(ca, sa);
+  if (Math.abs(step) > 0) { if (T.pedal) S.fatigue = Math.max(0, S.fatigue - Math.abs(step) * 0.006); else { const f0 = v.f; v.f = Math.max(0, v.f - Math.abs(step) / T.mpl); if (f0 > 0 && v.f <= 0) toast(T.elec ? '배터리가 다 됐다.' : '기름이 떨어졌다. 차가 선다.', 3400); } }
+  for (let i = wz.length - 1; i >= 0; i--) { const z = wz[i], d = Math.hypot(z.x - fx0, z.y - fy0); if (d > T.W / 2 + 0.6 || Math.abs(RS) < 2.5 || z.stun > 0.8) continue;
+    if (T.open) { S.hp -= 5 + Math.abs(RS); hitT = 0.5; z.stun = 1.4; RS = 0; sfx('crash'); toast('감염자를 들이받고 넘어졌다.'); dismount(true); return; }
+    z.hp -= Math.abs(RS) * 13; z.stun = 1.8; z.hb = 2; z.x += -sa * 1.1 * (i & 1 ? 1 : -1) + ca * sg * 0.8; z.y += ca * 1.1 * (i & 1 ? 1 : -1) + sa * sg * 0.8; v.hp -= 1 + Math.abs(RS) * 0.14; RS *= 0.7; sfx('bang');
+    if (z.hp <= 0) { wz.splice(i, 1); S.rdN = (S.rdN || 0) + 1; } if (v.hp <= 0) { v.hp = 0; toast('엔진에서 김이 난다. 차가 퍼졌다.', 3600); } }
+  engT -= dt; if (engT <= 0) { engT = 0.23; if (!T.pedal && power) { if (T.elec) { if (Math.abs(RS) > 0.6) sfx('whirr', 0.8 + Math.abs(RS) / T.max * 0.6); } else sfx('engine', 0.85 + Math.abs(RS) / T.max * 0.9); } }
+  nzT -= dt; if (nzT <= 0) { nzT = 0.5; if (power || Math.abs(RS) > 1) noise(v.x, v.y, T.pedal ? 1.5 : T.noise * (Math.abs(RS) > 1 ? 1 : 0.55)); }
+  drvT -= dt; if (drvT <= 0) { drvT = 0.2; const e = $('drv'); e.firstElementChild.textContent = '시속 ' + Math.round(Math.abs(RS) * 3.6) + (RS < -0.3 ? ' (후진)' : ''); e.lastElementChild.textContent = (T.pedal ? '소리 거의 없음' : fuelWord(v)) + (!T.open ? ' · 차체 ' + Math.round(v.hp) + '%' : ''); e.className = 'chip' + (!T.pedal && v.f / T.tank < 0.12 ? ' low' : ''); }
+}
+const RADIO = ['재난방송입니다. 시흥시 정왕동 일대에 외출 금지령이 내려졌습니다. 창문과 출입문을 잠그고 방송을 계속 들어 주십시오.',
+  '차량으로 이동하는 분께 알립니다. 정왕대로와 역 주변은 사고 차량으로 막혀 있습니다. 엔진 소리와 경적은 감염자를 부릅니다.',
+  '수도권 전철은 운행을 중단했습니다. 정왕역에는 회송 열차 한 편성이 남아 있습니다. (잡음) 기관사는 복귀하지 않았습니다.',
+  '주유소 이용 안내입니다. 전기가 들어오는 동안은 주유기가 작동합니다. 정전 뒤에는 수동 펌프가 있어야 합니다.',
+  '오늘부터 단수가 시작됩니다. 받아 둔 물을 아껴 쓰십시오.',
+  '오늘 오후 헬기가 정왕동 위를 지납니다. 구조가 아닙니다. 소리가 나는 쪽으로 감염자가 움직이니 건물 안에 계십시오.',
+  '전력 공급이 내일 저녁 끊길 예정입니다. 손전등과 건전지를 준비하십시오.',
+  '(잡음이 심하다. 같은 말이 되풀이된다.) 서울 방면 ... 신림 ... 임시 대피소 ... 열차가 닿는 곳까지 ...'];
+function radioPlay() { $('desc').textContent = '라디오: "' + RADIO[Math.min(gameDay, RADIO.length - 1)] + '"'; sfx('sms'); if (S.scene === 'in') noise(pl.x, pl.y, 3); if (!S.fl.radio) { S.fl.radio = 1; logAdd('라디오에서 재난방송이 아직 나온다.'); save(); } }
+function horn() { const T = VT[RIDE.t]; if (T.open) { sfx('ui'); noise(pl.x, pl.y, 5, true); return; } sfx('horn'); noise(pl.x, pl.y, 30, true); }
+/* 주유기: 전기가 살아 있으면 그냥 나온다. 정전 뒤에는 수동 펌프로 탱크에서 퍼 올린다 */
+function pumpUse() {
+  const man = !!S.fl.nopower; if (man && S.inv.indexOf('handpump') < 0) return toast('전기가 나가서 주유기가 안 돈다. 수동 펌프가 있으면 지하 탱크에서 직접 퍼 올릴 수 있다. 주유소 안 보관함에 있을 것이다.', 5200);
+  const near = vehNear(pl.x, pl.y, 9, tmpV).filter(o => { const T = VT[o.t]; return !T.elec && !T.pedal && !T.fix && o.c !== 3 && o.f < T.tank - 1 && Math.hypot(o.x - pl.x, o.y - pl.y) < 9; }).sort((a, b) => Math.hypot(a.x - pl.x, a.y - pl.y) - Math.hypot(b.x - pl.x, b.y - pl.y));
+  const can = S.inv.indexOf('jerry0') >= 0 || S.inv.indexOf('jerryh') >= 0, v = near.find(o => o.m) || (can ? null : near[0]);
+  if (v) { sfx('pour'); noise(pl.x, pl.y, man ? 3 : 7, true); return startBusy(man ? 14 : 6, () => { v.f = VT[v.t].tank; vsave(v); sfx('pour'); toast(vname(v) + '에 기름을 가득 넣었다.'); logAdd('주유소에서 ' + vname(v) + '에 기름을 채웠다.'); if (!S.fl.fuel1) S.fl.fuel1 = 1; save(); }, 'pump', man ? '수동 펌프로 넣는 중' : '기름 넣는 중'); }
+  const k = S.inv.indexOf('jerry0') >= 0 ? 'jerry0' : S.inv.indexOf('jerryh') >= 0 ? 'jerryh' : null;
+  if (!k) return toast('담아 갈 빈 말통이 없다. 차를 주유기 옆에 세우면 바로 넣을 수도 있다.', 4200);
+  sfx('pour'); noise(pl.x, pl.y, man ? 3 : 7, true); startBusy(man ? 10 : 4, () => { S.inv[S.inv.indexOf(k)] = 'jerryg'; toast('말통에 휘발유 10리터를 받았다. 무겁다.'); if (!S.fl.fuel1) { S.fl.fuel1 = 1; logAdd('주유소에서 말통에 휘발유를 받았다.'); } save(); }, 'pump', '말통 채우는 중');
+}
+/* 따로 세워 두는 것들: 주유소 지붕과 주유기, 지구대 순찰차, 병원 구급차, 정류장에 선 버스 */
+function vehSetup() {
+  SPEC = []; PUMPS = [];
+  const free = (x, y, need) => { for (let r = 0; r < 26; r += 2) for (let k = 0; k < 8; k++) { const a = k * 0.785 + r, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (!insideBuilding(px, py) && !blocked(px, py) && (!need || !insideBuilding(px + 2.6, py) && !insideBuilding(px - 2.6, py) && !insideBuilding(px, py + 2.6) && !insideBuilding(px, py - 2.6))) return [px, py]; } return null; };
+  const rdir = (x, y) => { const r = nearRoad(x, y, 12, 0); if (!r) return 0; let bd = 1e9, a = 0; const P = r.p; for (let i = 0; i + 3 < P.length; i += 2) { const d = distSeg(x, y, P[i], P[i + 1], P[i + 2], P[i + 3]); if (d < bd) { bd = d; a = Math.atan2(P[i + 3] - P[i + 1], P[i + 2] - P[i]); } } return a; };
+  PLACES.forEach(p => { if (p.f.slice(0, 2) !== 'gs') return; const q = free(p.x + 6, p.y + 6, 1); if (!q) return; const pr = { pr: 31, x: q[0], y: q[1], v: 0.5, r: 1, f: p.f, n: p.n }; PUMPS.push(pr); SPEC.push(pr);
+    const c = free(q[0] + 4.5, q[1] - 1, 0); if (c) { const v = vehMake(p.f, 'sedan', c[0], c[1], Math.PI / 2, 0.37); if (!S.veh || !S.veh[p.f]) { v.c = 0; v.lk = 1; v.key = 0; v.al = 0; v.f = 0; v.hp = 100; } if (!v.m) SPEC.push(v); } });
+  let n = 0; for (const p of M.pois) { const t = p.k === 'police' ? 'police' : p.k === 'hospital' ? 'amb' : p.k === 'kindergarten' ? 'kid' : p.k === 'bus' && (n++ % 6 === 2) ? 'bus' : null; if (!t) continue;
+    const r0 = nearRoad(p.x, p.y, 14, 1), q = t === 'bus' && r0 ? (() => { let bd = 1e9, b = null; const P = r0.p; for (let i = 0; i + 3 < P.length; i += 2) { distSeg(p.x, p.y, P[i], P[i + 1], P[i + 2], P[i + 3], cp); const d = Math.hypot(cp[0] - p.x, cp[1] - p.y); if (d < bd) { bd = d; b = [cp[0], cp[1]]; } } return b && !insideBuilding(b[0], b[1]) ? b : null; })() : free(p.x, p.y, 1); if (!q) continue;
+    const id = 's' + t + Math.round(p.x) + '_' + Math.round(p.y), v = vehMake(id, t, q[0], q[1], rdir(q[0], q[1]) + (t === 'bus' ? 0.12 : 0), hash2(Math.round(p.x), Math.round(p.y)));
+    if (!S.veh || !S.veh[id]) { if (t === 'police' || t === 'amb') { v.c = v.c === 3 ? 2 : v.c; } } if (!v.m) SPEC.push(v); }
+  const fixed = (id, t, x, y, a, hv, st) => { const v = vehMake(id, t, x, y, a, hv); if (!S.veh || !S.veh[id]) Object.assign(v, st); if (!v.m && !insideBuilding(x, y)) SPEC.push(v); return v; };
+  { const g2 = PUMPS.find(q => q.f === 'gs2'); if (g2) { const c = free(g2.x - 5.5, g2.y + 1, 0); if (c) { fixed('gs2t', 'truck', c[0], c[1], -Math.PI / 2, 0.52, { c: 0, lk: 1, key: 0, al: 0, f: 26, hp: 100 }).ci = 1; S.keys.gs2t = '주유소 사장의 파란 1톤 트럭'; } } }
+  for (const p of M.pois) { if (p.k === 'bus' && !insideBuilding(p.x, p.y)) { const a = rdir(p.x, p.y); SPEC.push({ pr: 32, x: p.x, y: p.y, v: hash2(Math.round(p.x), Math.round(p.y)), r: 1, lx: Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) }); }
+    if (p.k === 'hospital' || p.k === 'townhall') { const q = free(p.x + 7, p.y + 5, 1); if (q) SPEC.push({ pr: 34, x: q[0], y: q[1], v: 0.5, r: 1 }); } }
+  { const seen = new Set(); for (const r of M.roads) { if (r.c < 2 || r.w < 9) continue; const P = r.p, n = P.length;
+      for (const e of [0, 1]) { if (!(e ? r.j1 : r.j0)) continue; const i = e ? n - 2 : 0, j = e ? n - 4 : 2, L = Math.hypot(P[j] - P[i], P[j + 1] - P[i + 1]) || 1, ux = (P[j] - P[i]) / L, uy = (P[j + 1] - P[i + 1]) / L, back = Math.min(L * 0.8, (e ? r.j1 : r.j0) / 2 + 3), x = P[i] + ux * back - uy * (r.w / 2 + 0.9), y = P[i + 1] + uy * back + ux * (r.w / 2 + 0.9), k = Math.round(x / 5) + ',' + Math.round(y / 5);
+        if (seen.has(k) || insideBuilding(x, y)) continue; seen.add(k); SPEC.push({ pr: 33, x, y, v: 0.5, r: 1, lx: Math.abs(ux) < Math.abs(uy), sg: (Math.abs(ux) < Math.abs(uy) ? uy * 0 + (ux * 0 - uy) : ux) > 0 ? 1 : -1, ax: uy, ay: -ux }); } } }
+  { let k = 0; for (const r of M.roads) { if (r.c < 2 || r.w < 9 || r.len < 110) continue; const hv = hash2(Math.round(r.p[0]), Math.round(r.p[1])); if (hv > 0.13) continue;   // 경찰이 차로 막아 놓은 길
+      const P = r.p; let acc = 0, mid = r.len * (0.35 + hv * 2); for (let i = 0; i + 3 < P.length; i += 2) { const L = Math.hypot(P[i + 2] - P[i], P[i + 3] - P[i + 1]); if (acc + L < mid) { acc += L; continue; } const t = (mid - acc) / L, ux = (P[i + 2] - P[i]) / L, uy = (P[i + 3] - P[i + 1]) / L, mx = P[i] + (P[i + 2] - P[i]) * t, my = P[i + 1] + (P[i + 3] - P[i + 1]) * t, a = Math.atan2(uy, ux), n = Math.max(2, Math.round(r.w / 4.6));
+        for (let q = 0; q < n; q++) { const o = (q - (n - 1) / 2) * 4.5, x = mx - uy * o + ux * (q % 2 ? 0.6 : -0.6), y = my + ux * o + uy * (q % 2 ? 0.6 : -0.6); fixed('rb' + k + '_' + q, q === 0 ? 'police' : ['sedan', 'suv', 'van', 'truck', 'taxi'][(k + q) % 5], x, y, a + Math.PI / 2 + (q % 2 ? 0.25 : -0.2), 0.2 + q * 0.17 + k * 0.03, { c: q === 0 ? 0 : 2, lk: q === 0 ? 1 : 0, key: 0, al: 0, f: q === 0 ? 14 : 4, hp: 100 }); }
+        for (const d of [-5, 5]) for (let q = 0; q < 3; q++) { const o = (q - 1) * r.w * 0.33; SPEC.push({ pr: 37, x: mx - uy * o + ux * d, y: my + ux * o + uy * d, v: 0.5, r: 1, lx: Math.abs(ux) < Math.abs(uy) }); }
+        k++; break; } } }
+  for (const a of M.areas) { const cx = (a.bb[0] + a.bb[2]) / 2, cy = (a.bb[1] + a.bb[3]) / 2; if (a.k === 'play' && inPoly(cx, cy, a.p) && !insideBuilding(cx, cy)) SPEC.push({ pr: 35, x: cx, y: cy, v: hash2(Math.round(cx), Math.round(cy)), r: 1 });
+    if (a.k === 'pitch' && a.bb[2] - a.bb[0] > 18 && a.bb[3] - a.bb[1] > 18) { const lx = a.bb[2] - a.bb[0] > a.bb[3] - a.bb[1]; for (const sd of [-1, 1]) { const x = lx ? cx + sd * ((a.bb[2] - a.bb[0]) / 2 - 2.5) : cx, y = lx ? cy : cy + sd * ((a.bb[3] - a.bb[1]) / 2 - 2.5); if (inPoly(x, y, a.p)) SPEC.push({ pr: 36, x, y, v: 0.5, r: 1, lx: !lx }); } } }
+  { const st = PLACES[0]; if (st) { const q = free(st.x + 9, st.y + 9, 1); if (q) { SPEC.push({ pr: 34, x: q[0], y: q[1], v: 0.5, r: 1 }); for (let k = 0; k < 5; k++) SPEC.push({ pr: 37, x: q[0] - 6 + k * 2.2, y: q[1] + 4.5, v: 0.5, r: 1, lx: true }); const c = free(q[0] + 6, q[1] - 3, 0); if (c) fixed('stpol', 'police', c[0], c[1], 0.6, 0.31, { c: 0, lk: 0, key: 1, al: 0, f: 0.2, hp: 100 }); } } }
+}
+function drawProp2(e) {                                 // 정류장, 신호등, 천막, 놀이터, 골대, 바리케이드
+  const x = e.x, y = e.y, k = e.pr, off = !!S.fl.nopower;
+  if (k === 32) { const a = e.lx ? 1.7 : 0.12, b = e.lx ? 0.12 : 1.7, c = e.lx ? 1.7 : 0.75, d = e.lx ? 0.75 : 1.7;
+    for (const s of [-1, 1]) box(x + (e.lx ? s * 1.6 : -0.6) - 0.06, y + (e.lx ? -0.6 : s * 1.6) - 0.06, x + (e.lx ? s * 1.6 : -0.6) + 0.06, y + (e.lx ? -0.6 : s * 1.6) + 0.06, 0, 2.4, '#6f777d');
+    box(x - (e.lx ? a : 0.66), y - (e.lx ? 0.66 : b), x + (e.lx ? a : -0.54), y + (e.lx ? -0.54 : b), 0.5, 1.6, '#9fb4c2'); box(x - (e.lx ? 1.2 : 0.4), y - (e.lx ? 0.4 : 1.2), x + (e.lx ? 1.2 : 0.05), y + (e.lx ? 0.05 : 1.2), 0, 0.45, '#8a6a44');
+    box(x - c, y - d, x + c, y + d, 2.4, 0.12, '#3a5f8a'); box(x + (e.lx ? 2.1 : 0.5) - 0.05, y + (e.lx ? 0.5 : 2.1) - 0.05, x + (e.lx ? 2.1 : 0.5) + 0.05, y + (e.lx ? 0.5 : 2.1) + 0.05, 0, 2.6, '#6f777d'); box(x + (e.lx ? 2.1 : 0.5) - 0.22, y + (e.lx ? 0.5 : 2.1) - 0.04, x + (e.lx ? 2.1 : 0.5) + 0.22, y + (e.lx ? 0.5 : 2.1) + 0.04, 2.0, 0.6, '#3a5f8a'); }
+  else if (k === 33) { box(x - 0.1, y - 0.1, x + 0.1, y + 0.1, 0, 5.6, '#5d656b'); const ax = Math.abs(e.ax) > Math.abs(e.ay) ? Math.sign(e.ax) : 0, ay = ax ? 0 : Math.sign(e.ay), L = 3.4;
+    box(Math.min(x, x + ax * L) - (ax ? 0 : 0.06), Math.min(y, y + ay * L) - (ay ? 0 : 0.06), Math.max(x, x + ax * L) + (ax ? 0 : 0.06), Math.max(y, y + ay * L) + (ay ? 0 : 0.06), 5.4, 0.12, '#5d656b');
+    const hx = x + ax * (L - 0.6), hy = y + ay * (L - 0.6); box(hx - (ax ? 0.6 : 0.14), hy - (ay ? 0.6 : 0.14), hx + (ax ? 0.6 : 0.14), hy + (ay ? 0.6 : 0.14), 4.85, 0.5, '#23262b');
+    const lit = !off && (performance.now() / 700 | 0) % 2 === 0; for (let i = -1; i <= 1; i++) { const c = off ? '#3a3f46' : i === 0 ? (lit ? '#f2c230' : '#6b5a1e') : '#3a3f46'; if (ax) face(hx + i * 0.38 - 0.13, hy + 0.14, hx + i * 0.38 + 0.13, hy + 0.14, 4.97, 5.23, c); else face(hx + 0.14, hy + i * 0.38 - 0.13, hx + 0.14, hy + i * 0.38 + 0.13, 4.97, 5.23, c); } }
+  else if (k === 34) { for (const [dx, dy] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) box(x + dx - 0.05, y + dy - 0.05, x + dx + 0.05, y + dy + 0.05, 0, 2.2, '#c9ccd0');
+    box(x - 1.1, y - 0.5, x + 0.6, y + 0.1, 0, 0.75, '#d9d6cf'); box(x - 0.9, y - 0.35, x - 0.5, y - 0.05, 0.75, 0.28, '#f4f1e8'); box(x + 0.1, y - 0.3, x + 0.4, y, 0.75, 0.2, '#3f7fb0'); box(x + 0.9, y + 0.5, x + 1.3, y + 0.9, 0, 0.5, '#e8e8e4');
+    box(x - 2.1, y + 2.0, x - 2.0, y + 2.1, 0, 1.5, '#6f777d'); box(x - 2.5, y + 2.0, x - 1.6, y + 2.08, 0.9, 0.6, '#f1f2f4'); face(x - 2.15, y + 2.08, x - 1.95, y + 2.08, 1.0, 1.4, '#c8362b'); face(x - 2.3, y + 2.08, x - 1.8, y + 2.08, 1.12, 1.28, '#c8362b');
+    if (Math.hypot(pl.x - x, pl.y - y) > 3.2) { box(x - 1.7, y - 1.7, x + 1.7, y + 1.7, 2.2, 0.35, '#f4f4f0'); box(x - 0.9, y - 0.9, x + 0.9, y + 0.9, 2.55, 0.3, '#e9eaec'); } }
+  else if (k === 35) { box(x - 2.6, y - 2.2, x + 2.6, y + 2.2, 0, 0.06, '#d9c9a0'); box(x - 1.9, y - 1.4, x - 0.9, y - 0.4, 0, 1.5, '#c8473c'); for (let i = 0; i < 4; i++) box(x - 0.9 + i * 0.5, y - 1.2, x - 0.4 + i * 0.5, y - 0.6, 0, 1.3 - i * 0.36, '#e2b93b'); box(x - 1.9, y - 1.4, x - 0.9, y - 0.4, 2.3, 0.1, '#3f7fb0'); for (const s of [[-1.9, -1.4], [-0.95, -1.4], [-1.9, -0.45], [-0.95, -0.45]]) box(x + s[0], y + s[1], x + s[0] + 0.07, y + s[1] + 0.07, 1.5, 0.8, '#6f777d');
+    for (const sx of [0.6, 2.2]) { box(x + sx - 0.05, y + 0.6, x + sx + 0.05, y + 0.7, 0, 2.1, '#3f7fb0'); box(x + sx - 0.05, y + 1.6, x + sx + 0.05, y + 1.7, 0, 2.1, '#3f7fb0'); } box(x + 0.55, y + 1.1, x + 2.25, y + 1.2, 2.05, 0.1, '#3f7fb0'); for (const sx of [1.0, 1.8]) { box(x + sx - 0.02, y + 1.13, x + sx + 0.02, y + 1.17, 0.55, 1.5, '#8d9297'); box(x + sx - 0.2, y + 1.02, x + sx + 0.2, y + 1.28, 0.5, 0.06, '#2b2f35'); }
+    box(x - 2.3, y + 1.0, x - 0.6, y + 1.4, 0, 0.42, '#8a6a44'); }
+  else if (k === 36) { const a = e.lx ? 2.4 : 0.06, b = e.lx ? 0.06 : 2.4; for (const s of [-1, 1]) box(x + (e.lx ? s * 2.4 : 0) - 0.06, y + (e.lx ? 0 : s * 2.4) - 0.06, x + (e.lx ? s * 2.4 : 0) + 0.06, y + (e.lx ? 0 : s * 2.4) + 0.06, 0, 2.0, '#f1f2f4'); box(x - a, y - b, x + a, y + b, 1.94, 0.1, '#f1f2f4'); }
+  else if (k === 37) { const a = e.lx ? 0.95 : 0.2, b = e.lx ? 0.2 : 0.95; box(x - a, y - b, x + a, y + b, 0, 0.85, '#e0662a'); box(x - a * 0.98, y - b * 0.98, x + a * 0.98, y + b * 0.98, 0.5, 0.14, '#f1ede2'); box(x - a * 0.4, y - b * 0.4, x + a * 0.4, y + b * 0.4, 0.85, 0.08, '#c85a22'); }
+}
+function drawPump(e) {                                  // 주유소: 기둥 넷에 지붕, 그 밑에 주유기 둘
+  const x = e.x, y = e.y, off = !!S.fl.nopower;
+  for (const [dx, dy] of [[-2.6, -1.6], [2.6, -1.6], [-2.6, 1.6], [2.6, 1.6]]) box(x + dx - 0.14, y + dy - 0.14, x + dx + 0.14, y + dy + 0.14, 0, 4.2, '#d9d6cf');
+  box(x - 2.4, y - 0.35, x + 2.4, y + 0.35, 0, 0.16, '#9aa0a2');
+  for (const dx of [-1.3, 1.3]) { box(x + dx - 0.3, y - 0.22, x + dx + 0.3, y + 0.22, 0.16, 1.5, '#e9eaec'); face(x + dx - 0.24, y + 0.22, x + dx + 0.24, y + 0.22, 1.1, 1.5, off ? '#2b3038' : '#9fd6a8'); face(x + dx - 0.24, y + 0.22, x + dx + 0.24, y + 0.22, 0.5, 0.95, '#c8362b'); box(x + dx + 0.3, y - 0.05, x + dx + 0.38, y + 0.05, 0.7, 0.5, '#23262b'); }
+  if (Math.hypot(pl.x - x, pl.y - y) > 7.5) { box(x - 3.2, y - 2.2, x + 3.2, y + 2.2, 4.2, 0.45, '#f1f2f4'); face(x - 3.2, y + 2.2, x + 3.2, y + 2.2, 4.3, 4.5, '#c8362b'); face(x + 3.2, y - 2.2, x + 3.2, y + 2.2, 4.3, 4.5, '#c8362b'); }   // 지붕 밑에 들어가면 지붕은 안 그린다
+}
+
 /* ---------- 길잡이 ----------
    역까지 가는 길은 화면 화살표 대신 길에 남은 것들로 알려 준다: 바닥의 스프레이 화살표, 파란 표지판, 사람들이 두고 간 짐. */
 let WAY = null, RG = null; const signQ = [];
@@ -2941,6 +3330,13 @@ function drawTrail() {
 /* ---------- 살아 있는 사람들 ----------
    도와도 되고 그냥 지나가도 된다. 도우면 쓸 만한 걸 내준다. need의 c는 종류로 세는 것(음료, 식량). */
 const NPCS = {
+  mansu: { n: '만수', role: '주유소 사장', q: '사장님의 담배', F: 'gs2', room: 'gasr', hair: 0, pal: ['#5a4a3a', '#d9d6cf', '#3a3f46', '#d9d2c2', '#d9a987', '#8d9299', '#3a3a3a', '#f3f4f2'],
+    meet: ['거기 서. 물렸어? 팔 걷어 봐.', '됐다. 미안하다, 요새는 다 이렇게 묻는다.', '여기 사장이다. 알바는 첫날 도망갔고 나는 기름 지킨다고 못 나갔다. 지킨다고 누가 사 가는 것도 아닌데.', '차 끌고 다닐 거면 알아 둬라. 엔진 소리 나면 저것들이 따라온다. 세울 때는 멀찍이 세우고 걸어서 들어가라.'],
+    ask: '담배 떨어진 지 사흘이다. 담배 하나랑 캔커피 두 개만 구해다 주면 밖에 세워 둔 트럭 열쇠를 준다. 기름도 반은 차 있다.', need: [['cigar', 1], ['cancoffee', 2]],
+    yes: '담배는 편의점 계산대 뒤에 있을 거다. 조심히 다녀와라.', no: '그래, 급한 건 아니다.',
+    wait: '담배는 편의점 계산대, 캔커피는 냉장고에 있다. 택시 안에도 많이들 넣어 둔다.',
+    done: ['이야, 진짜 구해 왔네.', '밖에 세워 둔 파란 트럭이다. 짐칸에 말통도 실려 있다. 정전되면 주유기가 안 도니까 수동 펌프도 가져가라.', '역까지 큰길로만 가지는 마라. 경찰이 차로 막아 놓은 데가 있다. 막히면 돌아가든가 내려서 걸어라.'], reward: ['ck:gs2t', 'handpump', 'jerry0'],
+    after: '나는 여기 있을란다. 기름 냄새가 나면 저것들이 덜 오는 것 같기도 하고.', end: '주유소 사장은 담배를 받고 트럭 열쇠를 내줬다.' },
   jiwoo: { n: '지우', role: '902호 · 1학년', q: '지우의 발목', F: 9, door: '902호', hair: 1, pal: ['#3b3f4a', '#e9e6df', '#c4a23a', '#e9e2d2', '#e6bc9a', '#8d9299', '#2a211c', '#f3f4f2'],
     meet: ['문 좀 닫아 주세요. 빨리요.', '902호 지우예요. 1학년이고 그저께 입사했어요. 개강 첫날이 이럴 줄은 몰랐죠.', '룸메 언니는 그저께 밤에 열이 나서 1층 건강지원실에 내려갔는데 안 올라왔어요.', '저는 아침에 복도에서 뛰다가 발목을 접질렸어요. 부어서 신발이 안 들어가요.'],
     ask: '혹시 밴드 두 개랑 진통제 하나만 나눠 줄 수 있어요? 없으면 어쩔 수 없고요.', need: [['band', 2], ['painkiller', 1]],
@@ -3029,6 +3425,8 @@ function talk(id) {
 /* ---------- 할 일 ----------
    본 줄기는 처음부터 보이고, 곁가지는 관련 기록을 읽어야 생긴다. */
 const QUESTS = [
+  ['s', '굴러가는 것 구하기', '역까지 걸어가기엔 멀다. 열쇠가 꽂힌 차나 안 묶인 자전거, 킥보드를 찾는다. 엔진 달린 건 시끄럽다.', () => S.fl.act1, () => S.fl.rode, 0, '탈것을 구해서 탔다.'],
+  ['s', '기름 구하기', '빈 말통을 들고 주유소 주유기로 간다. 호스가 있으면 다른 차에서 빼낼 수도 있다.', () => S.fl.rode || S.notes.gas || S.notes.taxi, () => S.fl.fuel1, 0, '주유소에서 기름을 받았다.'],
   ['m', '도윤 선배 찾기', '5층 연구소 루멘바이오.', () => true, () => S.fl.doyun],
   ['m', '마스터키 챙기기', '1층 사감실 열쇠 보관함. 선배 폰에 적혀 있었다.', () => S.fl.doyun, () => S.fl.key],
   ['m', '생활관 나가기', '1층 로비 현관 셔터.', () => S.fl.key, () => S.fl.act1],
@@ -3048,15 +3446,26 @@ const QUESTS = [
 function propsOf(cx, cy) {                              // 길가 소품: 가로등, 전봇대, 주차된 차. 길을 따라 24m마다 하나씩, 자리는 늘 같다
   const key = cx * 4096 + cy; let T = propCache.get(key); if (T) return T; T = []; propCache.set(key, T);
   const x0 = cx * CELL, y0 = cy * CELL; if (WAY) for (const q of WAY.signs) if (q.x >= x0 && q.x < x0 + CELL && q.y >= y0 && q.y < y0 + CELL) T.push(q); query(IX.r, M.roads, x0, y0, x0 + CELL, y0 + CELL, tmpP);
+  let vi = 0; for (const e of SPEC) if (e.x >= x0 && e.x < x0 + CELL && e.y >= y0 && e.y < y0 + CELL && !(e.veh && S.veh && S.veh[e.id] && S.veh[e.id].m)) T.push(e);
   for (const r of tmpP) { if (r.c < 1 || !(r.w > 3)) continue; const P = r.p; let acc = hash2(P.length, Math.round(P[0])) * 20;
     for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], ay = P[i + 1], bx = P[i + 2], by = P[i + 3], L = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / L, uy = (by - ay) / L;
       for (let d = 13 - acc % 13; d < L; d += 13) { const n = Math.round((acc + d) / 13), side = n & 1 ? 1 : -1, hv = hash2(n * 7 + P.length, Math.round(ax + ay)), kind = hv < 0.1 ? 2 : hv < 0.22 ? 1 : hv < 0.4 ? 3 : hv < 0.55 ? 4 : hv < 0.63 ? 5 : hv < 0.73 ? 6 : hv < 0.82 ? 7 : hv < 0.9 ? 8 : hv < 0.95 ? 10 : 11, off = kind === 3 ? Math.max(0.4, r.w / 2 - 1.2) : kind === 11 ? r.w * 0.15 : kind === 5 ? r.w / 2 - 0.4 : kind === 1 || kind === 2 || kind === 6 ? r.w / 2 + 0.8 : r.w / 2 + 1.6;
         const px = ax + ux * d - uy * off * side, py = ay + uy * d + ux * off * side; if (px < x0 || px >= x0 + CELL || py < y0 || py >= y0 + CELL || insideBuilding(px, py) || (kind === 3 && r.w < 6)) continue;
+        if (kind === 3 || kind === 8) { const id = 'c' + cx + '_' + cy + '_' + (vi++), u = hash2(n * 13 + 5, Math.round(ax - ay)); if (S.veh && S.veh[id] && S.veh[id].m) continue;   // 몰고 간 차는 원래 자리에 없다
+          const t = kind === 3 ? (u < 0.2 ? 'mini' : u < 0.5 ? 'sedan' : u < 0.68 ? 'suv' : u < 0.76 ? 'taxi' : u < 0.88 ? 'truck' : u < 0.97 ? 'van' : 'sedan') : u < 0.3 ? 'moto' : u < 0.62 ? 'bike' : 'kick';
+          T.push(vehMake(id, t, px, py, Math.atan2(uy, ux) + (kind === 8 ? 1.2 + u : hv * 100 % 1 < 0.5 ? Math.PI : 0) + (hv * 1000 % 1 - 0.5) * 0.12, hv)); continue; }
         T.push({ pr: kind, x: px, y: py, ux, uy, v: hv, r: 1 }); }
       acc += L; } }
+  query(IX.a, M.areas, x0, y0, x0 + CELL, y0 + CELL, tmpP);   // 주차장: 칸마다 세워 둔 차
+  for (const a of tmpP) { if (a.k !== 'parking') continue;
+    for (let gy = Math.ceil(Math.max(a.bb[1], y0) / 6.2); gy * 6.2 < Math.min(a.bb[3], y0 + CELL); gy++) for (let gx = Math.ceil(Math.max(a.bb[0], x0) / 2.8); gx * 2.8 < Math.min(a.bb[2], x0 + CELL); gx++) {
+      const px = gx * 2.8, py = gy * 6.2, hv = hash2(gx * 3 + 1, gy * 5 + 2); if (hv > 0.4 || !inPoly(px, py, a.p) || !inPoly(px + 1, py + 2.3, a.p) || !inPoly(px - 1, py - 2.3, a.p) || insideBuilding(px, py) || insideBuilding(px, py + 2.2) || insideBuilding(px, py - 2.2)) continue;
+      const id = 'k' + gx + '_' + gy, u = hash2(gx * 7 + 3, gy * 11 + 1); if (S.veh && S.veh[id] && S.veh[id].m) continue;
+      T.push(vehMake(id, u < 0.22 ? 'mini' : u < 0.55 ? 'sedan' : u < 0.78 ? 'suv' : u < 0.9 ? 'van' : 'truck', px, py, (hv * 100 % 1 < 0.5 ? 1 : -1) * Math.PI / 2 + (hv * 1000 % 1 - 0.5) * 0.08, hv * 2.5)); } }
   return T;
 }
 function drawProp(e) {
+  if (e.veh) return drawVeh(e); if (e.pr === 31) return drawPump(e); if (e.pr >= 32) return drawProp2(e);
   const x = e.x, y = e.y, lf = e.v * 10 % 1 < 0.5;
   if (e.pr === 20) { const lx = Math.abs(e.ux) > Math.abs(e.uy); box(x - 0.07, y - 0.07, x + 0.07, y + 0.07, 0, 3.3, '#7d858b'); box(lx ? x - 0.06 : x - 0.95, lx ? y - 0.95 : y - 0.06, lx ? x + 0.06 : x + 0.95, lx ? y + 0.95 : y + 0.06, 2.45, 0.8, e.col); signQ.push(e); return; }   // 길 안내 표지판
   if (e.pr === 1) { box(x - 0.08, y - 0.08, x + 0.08, y + 0.08, 0, 5.2, '#6f777d'); box(lf ? x - 1 : x - 0.08, y - 0.07, lf ? x + 0.08 : x + 1, y + 0.07, 5.2, 0.12, '#5d656b'); box(lf ? x - 1.05 : x + 0.6, y - 0.14, lf ? x - 0.6 : x + 1.05, y + 0.14, 5.02, 0.16, '#f1e7b8'); }
@@ -3126,6 +3535,9 @@ const EVENTS = [
   { id: 'a2', t: 840, sms: '[중대본] 수도권 전역에 이동 중지를 권고합니다. 발열, 기침 증상이 있는 사람과의 접촉을 피하십시오.' },
   { id: 'a3', t: 1440 + 540, sms: '[한국산업기술대] 전 강좌 무기한 휴강. 생활관 사생은 호실에서 대기하십시오. 식당 운영을 중단합니다.' },
   { id: 'a4', t: 2 * 1440 + 720, sms: '[시흥시청] 통신 장애가 예상됩니다. 물과 식량을 확보하고 구조를 기다리십시오.' },
+  { id: 'c1', t: 1440 + 380, sms: '[시흥시청] 차량 이동을 자제하십시오. 주요 도로가 사고 차량으로 막혀 있습니다. 엔진 소리는 감염자를 부릅니다.' },
+  { id: 'c2', t: 1440 + 1290, msg: '멀리서 차 경보기가 한참 울리다 멎었다.', fn: () => { if (S.scene === 'world') LURE = { x: pl.x + 70, y: pl.y - 50, t: 18, al: 1 }; } },
+  { id: 'c3', t: 3 * 1440 + 840, fn: () => { if (S.scene === 'world') { LURE = { x: pl.x - 90, y: pl.y + 60, t: 40 }; toast('어디서 폭죽 터지는 소리가 난다. 누가 일부러 터뜨리는 것 같다. 바깥 감염자가 그쪽으로 간다.', 5200); } } },
   { id: 'w', t: 4 * 1440 + 480, msg: '물이 안 나온다. 받아 둔 물이 전부다.', fn: () => S.fl.nowater = 1 },
   { id: 'h', t: 5 * 1440 + 900, msg: '헬기 소리가 난다. 건물 안 감염자들이 한꺼번에 움직인다.', fn: () => { for (const z of zoms) { z.st = 'inv'; z.slow = 0; z.tx = 2 + ((Math.random() * 32) | 0); z.ty = 7 + ((Math.random() * 2) | 0); zf.delete(z); } } },
   { id: 'p', t: 7 * 1440 + 1200, msg: '정전. 냉장고 소리도 멈췄다.', fn: () => S.fl.nopower = 1 },
@@ -3232,6 +3644,7 @@ function aimFind() {                                    // 공격 버튼이 노�
   if (bz) { const wp = e && WEAP[e] ? e : null; aim = { z: bz, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; }
 }
 function atkPress() {                                   // 공격 버튼: 노릴 게 없어도 휘두른다
+  if (RIDE && started) return toast('타고 있을 때는 못 휘두른다. 내려서 싸우거나 그냥 밟는다.');
   if (!started || fading || sheetOpen || mapOpen || phoneOpen() || statOpen() || talkOpen() || $('cc').style.display === 'block') return;
   if (busy > 0) { if (busyKey) cancelBusy(); else return; }
   if (hold) { toast('들고 있는 것부터 내려놔야 한다.', 1400); return; }
@@ -3299,7 +3712,7 @@ function zfin(z) {
   }
 }
 function die(why) {
-  if (fading) return; closeSheet(); if (phoneOpen()) togglePhone(); if (statOpen()) toggleStat(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
+  if (fading) return; if (RIDE) { const v = RIDE; RIDE = null; S.ride = null; RS = 0; vsave(v); rideHud(); } closeSheet(); if (phoneOpen()) togglePhone(); if (statOpen()) toggleStat(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
   if (S.scene === 'world' && bag.length) { if (!S.wd) S.wd = []; S.wd.push({ x: pl.x, y: pl.y, L: bag }); }
   if (S.scene === 'in') { addDrop(pl.x, pl.y, '떨어진 가방', bag); if (why === 'turn') zoms.push({ x: pl.x, y: pl.y, hp: 100, st: 'idle', dir: pl.dir, step: 0, stun: 3, cd: 0, mem: 0, wt: 3, bt: 0, ht: 0, ex: 1 }); }
   S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라 돌아오지 못했다.' : '쓰러졌다.') + ' 9층 다른 방 학생이 이어서 한다.');
@@ -3748,12 +4161,12 @@ function nextStory() {
 }
 $('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
 function newGame() {
-  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.wear = {}; S.wearOff = {}; S.wearM = 0; S.bag = null; S.bagM = 0; S.bagOff = 0; PACK = [0.075, 0.2]; S.rdS = 0; S.rdN = 0; S.q = {}; S.met = {}; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
+  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.wear = {}; S.wearOff = {}; S.wearM = 0; S.bag = null; S.bagM = 0; S.bagOff = 0; PACK = [0.075, 0.2]; S.rdS = 0; S.rdN = 0; S.q = {}; S.met = {}; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0; S.veh = {}; S.keys = {}; S.ride = null; S.wd = []; vehReset();
   gameMin = 520; gameDay = 0; applyLook(); buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; pl.dir = 1;
   $('start').style.display = 'none'; storyI = 0; showStory();
 }
 function resume(d) {
-  Object.assign(S, d); if (!S.ch.tr.length) S.ch.tr = rollTraits(); applyLook(); gameMin = S.min; gameDay = S.day; buildFloor(); initZoms(); pl.x = camX = S.x; pl.y = camY = S.y;
+  Object.assign(S, d); if (!S.ch.tr.length) S.ch.tr = rollTraits(); applyLook(); vehReset(); gameMin = S.min; gameDay = S.day; buildFloor(); initZoms(); pl.x = camX = S.x; pl.y = camY = S.y;
   $('start').style.display = 'none'; started = true;
 }
 
@@ -3767,7 +4180,8 @@ function frame(t) {
     if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1;
     if (keys.KeyW || keys.ArrowUp) iy -= 1; if (keys.KeyS || keys.ArrowDown) iy += 1;
     const m = Math.hypot(ix, iy); if (busy > 0 && busyKey && m > 0.6) cancelBusy(); pl.moving = m > 0.15 && !busy; if (pl.at > 0) pl.at -= dt;
-    if (busy > 0) { busy -= dt; if (busyKey) { dragT -= dt; if (dragT <= 0) { dragT = 0.7; sfx('drag'); } } if (busy <= 0) { busy = 0; busyKey = ''; const f = busyFn; busyFn = null; if (f) f(); } }
+    if (RIDE && !(busy > 0)) driveTick(ix, iy, m, dt);
+    else if (busy > 0) { busy -= dt; if (busyKey) { dragT -= dt; if (dragT <= 0) { dragT = 0.7; sfx('drag'); } } if (busy <= 0) { busy = 0; busyKey = ''; const f = busyFn; busyFn = null; if (f) f(); } }
     else if (pl.moving) {
       const sprint = pl.run || keys.ShiftLeft, load = invWeight() / carry(), slow = (load > 0.8 ? Math.max(0.3, 1 - (load - 0.8) * (has('hike') ? 0.8 : 1.6)) : 1) * (S.hunger < 15 || S.thirst < 15 ? 0.8 : 1) * (S.fatigue < 15 ? 0.75 : 1);   // 짐이 한도의 80%를 넘으면 느려진다
       const k = Math.min(1, m), sp = (hold ? 3.8 * (HEAVY[hold.k] ? 0.32 : 0.5) : sprint && runOk() ? (has('track') ? 7.7 : 7) * (wearing('sneakers') ? 1.06 : 1) : 3.8) * k * slow, nx = ix / m, ny = iy / m;

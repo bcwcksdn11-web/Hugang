@@ -428,6 +428,8 @@ const C = { pants: hex('#2b2f3a'), shoe: hex('#ebe8e1'), jacket: hex('#27406a'),
 let HAIR = 0;
 const CZ = { pants: hex('#3a3d42'), shoe: hex('#8f8a80'), jacket: hex('#5d6658'), sleeve: hex('#9b988c'), skin: hex('#a3b39c'), hood: hex('#6f736f'), pack: hex('#3b4034'), hair: hex('#1d1b1c'), mask: hex('#a9584a'), eye: hex('#5a1512'), rib: hex('#4a5048') };
 /* 손에 든 것의 생김새: [분류, 자루 색, 머리 색] */
+let PACK = [0.075, 0.2];
+const PACKV = { backpack: [0.11, 0.22], hikepack: [0.14, 0.27], carrier: [0.1, 0.2] };
 const WVIS = {
   bat: ['long', '#b4bbc2', '#b4bbc2'], pipe: ['long', '#9aa3ab'], crowbar: ['long', '#39424d', '#39424d'], shovel: ['long', '#a8845a', '#8d949b'], cue: ['long', '#c9a574'], golfclub: ['long', '#aab1b8', '#5b6169'], axe: ['long', '#a8845a', '#b5482f'], umbrella: ['long', '#2c3a5c'], guitar: ['long', '#7a5230', '#c9995c'], stand: ['long', '#d8d5cc', '#d8d5cc'],
   hammer: ['short', '#a8845a', '#70777e'], baton: ['short', '#2b2f36'], wrench: ['short', '#9aa3ab', '#9aa3ab'], pan: ['short', '#2b2f36', '#2b2f36'], knife: ['short', '#cfd4d8'], scissors: ['short', '#cfd4d8'], cutter: ['short', '#e0b93c'], driver: ['short', '#d0552f'], dumbbell: ['short', '#3a3f46', '#3a3f46'], ext: ['short', '#b5362b', '#b5362b'],
@@ -487,7 +489,7 @@ function bodyBoxes(ph, mode, zk, pose, wp) {
   add(0, lean * 0.5, 0.835 + bob, 0.215, 0.13, 0.03, P.rib);
   add(0.1, 0.128 + lean * 0.5, 1.17 + bob, 0.05, 0.006, 0.05, P.sleeve);
   add(0, -0.14 + lean, 1.3 + bob, 0.15, 0.06, 0.07, P.hood);
-  if (!zk) add(0, -0.2 + lean * 0.5, 1.05 + bob, 0.15, 0.075, 0.2, P.pack);
+  if (!zk) { const bk = PACK; add(0, -0.2 - (bk[0] - 0.075) + lean * 0.5, 1.05 + bob + (bk[1] - 0.2) * 0.5, 0.15 + (bk[0] > 0.1 ? 0.02 : 0), bk[0], bk[1], P.pack); }   // 멘 가방에 따라 등짐 크기가 달라진다
   const hz = bob - hd;
   add(0, 0.01 + lean, 1.5 + hz, 0.145, 0.14, 0.15, P.skin);
   add(0, -0.01 + lean, 1.665 + hz, 0.155, 0.15, 0.045, P.hair);
@@ -728,7 +730,7 @@ const DAYS = ['화', '수', '목', '금', '토', '일', '월'];
 function hud(dt) {
   const dm = dt * 1440 / 2700; gameMin += dm; if (gameMin >= 1440) { gameMin -= 1440; gameDay++; }   // 하루 = 현실 45분
   if (started) needs(dm);
-  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); if (started) syncEq(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
+  hudT -= dt; if (hudT > 0) return; hudT = 0.4; moods(); vitals(); if (started) { syncEq(); syncBag(); } if (statOpen()) renderStat(); if (phoneOpen() && (!phApp || phApp === 'body')) renderPhone(); if (started) { events(); const gt = goalText(); if ($('goal').lastElementChild.textContent !== gt) $('goal').lastElementChild.textContent = gt; }
   const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
   $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   $('clock').lastElementChild.textContent = '2021. 3. ' + (2 + gameDay) + '. ' + DAYS[gameDay % 7];
@@ -877,8 +879,9 @@ sneakers|운동화|의류|0.7|오래 뛸 수 있다.
 slippers|슬리퍼|의류|0.3|조용하지만 뛸 수 없다.
 gloves|목장갑|의류|0.05|유리와 철사를 만질 수 있다.
 cap|모자|의류|0.1|비와 햇빛을 가린다.
-backpack|백팩|가방|0.7|더 많이 들 수 있다.
-ecobag|에코백|가방|0.15|가볍지만 한 손이 묶인다.
+backpack|백팩|가방|0.7|어깨에 메는 보통 가방.
+hikepack|등산 배낭|가방|1.2|깊고 끈이 많다. 꽉 채워도 덜 흔들린다.
+ecobag|에코백|가방|0.15|가볍고 얇다. 많이는 안 들어간다.
 crossbag|크로스백|가방|0.3|작은 물건을 따로 넣는다.
 carrier|캐리어|가방|3.5|많이 들어가지만 바퀴 소리가 크다.
 shopbag|종이 쇼핑백|가방|0.08|비에 젖으면 찢어진다.
@@ -973,7 +976,7 @@ const LOOT = {
   '*:bench': [1, 3, 'hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
   '*:mirror': [0, 2, 'scissors:5 towel:4 wipes:3'], '*:pool': [0, 1, 'cue:5 coins:3 lighter:2 cigar:2'], '*:mail': [0, 1, 'note:3 pen:1'], '*:freezer': [0, 2, 'jelly:3 milk:2 water5:2'],
   'hw:gond': [2, 4, 'hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3'], 'hw:rack': [1, 3, 'pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
-  'sport:gond': [1, 3, 'bat:5 baseball:6 golfclub:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
+  'sport:gond': [1, 3, 'bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bat:4 baseball:4 sneakers:3'],
   'stat:gond': [1, 3, 'slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
   'cvs:gond': [2, 5, 'cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
   'pharm:gond': [2, 4, 'painkiller:5 coldmed:5 band:5 mask:6 sanitizer:5 vitamin:4 ointment:3'], 'bakery:showcase': [2, 4, 'bread:8 choco:2 jelly:2'], 'cafe2:showcase': [1, 3, 'bread:5 choco:3 cancoffee:3'], 'cafe2:sink': [1, 2, 'coffeemix:5 milk:3 water5:3'],
@@ -989,10 +992,10 @@ const LOOT = {
   'gasr:counter': [2, 4, 'cancoffee:6 snack:5 choco:4 lighter:4 cigar:3 water5:5 ebar:3 battery:3'], 'gasr:lshelf': [1, 3, 'wrench:5 tape:4 butane:4 burner:2 box:3 multitap:2 elight:3'], 'gasr:fridge': [2, 4, 'water5:6 cancoffee:5 ion:4 cola:4 edrink:3'],
   'police:desk': [1, 3, 'pen:4 note:4 elight:4 battery:4 coffeemix:3 band:3 mask:3'], 'police:closet': [1, 3, 'baton:5 elight:4 battery:4 band:4 tape:2'], 'police:counter': [0, 2, 'pen:5 note:4 mask:4 sanitizer:3'],
   'office:closet': [0, 2, 'note:5 pen:4 tape:3 battery:2'], 'office:books': [0, 2, 'note:5 pen:3 postit:3 novel:2'],
-  'parcel:lshelf': [1, 3, 'box:6 snack:3 cereal:2 protein:3 vitamin:3 sneakers:2 powerbank:3 cable:3 earbuds:2 multitap:2 novel:2 boardgame:1 mask:3 sanitizer:3 tuna:2 ham:2 water2:2 dumbbell:1 pan:1'],
+  'parcel:lshelf': [1, 3, 'box:6 snack:3 cereal:2 protein:3 vitamin:3 sneakers:2 backpack:2 hikepack:1 powerbank:3 cable:3 earbuds:2 multitap:2 novel:2 boardgame:1 mask:3 sanitizer:3 tuna:2 ham:2 water2:2 dumbbell:1 pan:1'],
   'office:desk': [2, 4, 'pen:4 note:4 postit:3 tape:2 scissors:3 painkiller:3 band:3 coldmed:2 coffeemix:3 battery:3 cable:2 lighter:1 mask:4 sanitizer:3'],
   'dorm:desk': [1, 4, 'pen:8 note:6 bookmath:3 bookcircuit:3 booktoeic:3 cable:5 powerbank:3 earbuds:3 usb:2 cutter:4 scissors:4 tape:3 postit:5 calc:2 painkiller:3 coldmed:2 band:3 mask:6 sanitizer:4 edrink:3 choco:4 snack:3 cupramen:2 coffeemix:3 lighter:1 cigar:1 battery:2 stand:2 laptop:1 idcard:2 coins:2 vitamin:2 earplug:2 mirror:1 novel:2 thermo:1 ointment:2'],
-  'dorm:closet': [2, 5, 'hoodie:6 jumper:3 padding:3 jeans:5 trpants:4 socks:7 towel:6 cap:3 backpack:3 ecobag:4 crossbag:2 carrier:2 hanger:8 umbrella:4 bat:1 blanket:3 shopbag:4 gloves:1 dumbbell:1 guitar:1'],
+  'dorm:closet': [2, 5, 'hoodie:6 jumper:3 padding:3 jeans:5 trpants:4 socks:7 towel:6 cap:3 backpack:3 hikepack:1 ecobag:4 crossbag:2 carrier:2 hanger:8 umbrella:4 bat:1 blanket:3 shopbag:4 gloves:1 dumbbell:1 guitar:1'],
   'dorm:bed': [0, 3, 'water2:4 cupramen:4 ramen:3 rice:4 snack:4 beer:3 soju:2 kettle:2 burner:1 butane:1 pan:1 dumbbell:2 carrier:2 sneakers:3 slippers:4 pet:4 cereal:2 tuna:3 ham:2 protein:1 boardgame:2 multitap:3 box:3'],
   'dorm:fridge': [1, 4, 'water5:6 milk:4 cola:4 ion:4 cancoffee:4 edrink:3 beer:3 kimchi:3 egg:2 kimbap:3 dosirak:2 chicken:3 apple:2 gyul:3 mandu:2 jelly:2 gochu:2'],
   'dorm:shoe': [1, 3, 'sneakers:6 slippers:6 umbrella:5 socks:3 shopbag:3 broom:2'],
@@ -1021,7 +1024,9 @@ function strHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
 const S = { seed: 0, scene: 'in', inv: [], conts: {}, doors: {}, x: 0, y: 0, wx: 0, wy: 0, min: 520, day: 0, hunger: 80, thirst: 75, fatigue: 90, hp: 100, inf: 0, infHold: 0, zf: {}, floor: 9, fl: {}, ev: {}, mute: false, mv: {}, notes: {}, log: [], seenF: { 9: 1 }, drops: [], deaths: 0, ch: { name: '학생', hair: 0, hc: 0, jk: 0, pt: 0, mj: 0, tr: [], rr: 3 } };
 const SAVE = 'hugang-save-v1', CARRY = 15;
 const has = t => !!(S.ch && S.ch.tr && S.ch.tr.indexOf(t) >= 0);
-const carry = () => CARRY + (has('gym') ? 5 : 0) - (has('weak') ? 3 : 0);
+const BAGS = { shopbag: 2, ecobag: 4, crossbag: 5, backpack: 10, hikepack: 16, carrier: 20 };   // 메면 더 들 수 있는 무게(kg). 한 번에 하나만 멘다
+const bagOf = () => (S.bag && S.inv.indexOf(S.bag) >= 0 ? S.bag : null);
+const carry = () => CARRY + (bagOf() ? BAGS[bagOf()] : 0) + (has('gym') ? 5 : 0) - (has('weak') ? 3 : 0);
 function save() { S.x = pl.x; S.y = pl.y; S.min = gameMin; S.day = gameDay; try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) { /* 저장소를 못 쓰는 환경이면 이번 접속 동안만 유지 */ } }
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) || 'null'); if (d && d.seed) return d; } catch (e) { } return null; }
 const invWeight = () => S.inv.reduce((s, id) => s + ITEMS[id].w, 0);
@@ -1333,7 +1338,7 @@ function nearBld() {                                    // 바로 앞의 건물 
 }
 const stairAct = (F, dir) => isB(F) ? (dir > 0 ? (bFl(F) < blv(bOf(F)) ? '위층으로 올라가기' : null) : (bFl(F) > 1 ? '아래층으로 내려가기' : null)) : dir > 0 ? (F === 'st1' ? '승강장으로 올라가기' : F < 18 ? '위층으로 올라가기' : null) : (F === 'st2' ? '대합실로 내려가기' : F > 1 ? '아래층으로 내려가기' : F === 1 ? '지하로 내려가기' : null);
 /* 멀리서 쏘거나 던지는 것: [탄, 피해, 닿는 거리, 다음까지, 소리 반경] */
-const RARE = ['nailgun', 'nails', 'crowbar', 'axe', 'bat', 'slingshot', 'marble', 'powerbank', 'burner', 'butane', 'vitamin', 'painkiller', 'elight', 'sanitizer'];
+const RARE = ['nailgun', 'nails', 'crowbar', 'axe', 'bat', 'hikepack', 'backpack', 'slingshot', 'marble', 'powerbank', 'burner', 'butane', 'vitamin', 'painkiller', 'elight', 'sanitizer'];
 const RANGED = { slingshot: ['marble', 30, 9, 0.9, 3], nailgun: ['nails', 45, 6, 0.5, 7], baseball: ['baseball', 18, 8, 1.0, 4], pistol: ['ammo38', 160, 14, 0.8, 45] };
 const BUNDLE = { marble: 6, nails: 10, ammo38: 6 };
 function shoot(z, rw) {
@@ -1534,7 +1539,7 @@ function findTarget() {
     let m = 1e9; const P = TIP.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length; m = Math.min(m, distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1])); }
     if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
     for (const p of PLACES) if (Math.hypot(p.x - pl.x, p.y - pl.y) < 4.5) target = { enter: p, label: p.n + ' 들어가기' };
-    for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: '떨어진 가방 줍기' };
+    for (const b of S.wd || []) if (Math.hypot(b.x - pl.x, b.y - pl.y) < 2.2) target = { wd: b, label: b.d ? '내려놓은 물건 줍기' : '떨어진 가방 줍기' };
   }
   aimFind(); atkHud();
   const b = $('act'), L = $('actl'), cancel = busy > 0 && !!busyKey, on = cancel || (target && !busy && !sheetOpen), ic = cancel ? 'x' : !target ? 'none' : target.place ? 'put' : target.locked ? 'lock' : target.door ? 'door' : target.enter ? 'enter' : target.wd ? 'open' : target.o.cont ? 'open' : target.o.k === 'stairs' ? 'stairs' : target.o.k === 'water' ? 'water' : 'look';
@@ -1567,7 +1572,7 @@ function act() {
   }
   if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => { sfx('open'); openSheet(T.o); }; noise(pl.x, pl.y, 2.5); }
   else if (T.door) { if (T.door.st === 'locked' && S.inv.indexOf(T.door.key || 'masterkey') < 0) sfx('locked'), toast(T.door.key ? T.door.n + ' 문은 ' + (T.door.key === 'armkey' ? '무기고 열쇠가' : '출입증이') + ' 있어야 열린다.' : T.door.n + ' 문은 잠겨 있다.'); else { T.door.st = 'open'; S.doors[T.door.id] = 1; noise(T.door.x + 0.5, T.door.y + 0.5, 4.5, true); sfx('door'); save(); } }
-  else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast('가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
+  else if (T.wd) { sfx('pick'); const L = T.wd.L; for (const id of L.slice()) if (invWeight() + ITEMS[id].w <= carry()) { S.inv.push(id); L.splice(L.indexOf(id), 1); } if (!L.length) { S.wd.splice(S.wd.indexOf(T.wd), 1); toast(T.wd.d ? '다시 챙겼다.' : '가방을 챙겼다.'); } else toast('다 못 든다. ' + L.length + '개는 두고 간다.'); save(); }
   else if (T.enter && T.enter !== 'tip') enterPlace(T.enter);
   else if (T.enter) fade('현관으로 들어갔다.', () => { S.wx = pl.x; S.wy = pl.y; S.scene = 'in'; S.floor = 1; buildFloor(); initZoms(); pl.x = camX = 17.5; pl.y = camY = 12.5; });
   else if (T.o.k === 'stairs') goStairs(T.o.dir);
@@ -1616,6 +1621,7 @@ const MED = { painkiller: 360, coldmed: 240 };          // 해열제는 감염�
 function useItem(id) {
   const i = S.inv.indexOf(id); if (i < 0) return;
   if (id.slice(0, 2) === 'n:') { readNote(id.slice(2)); return; }
+  if (BAGS[id]) { if (S.bag === id) { bagSet(null, true); S.bagOff = 1; } else { bagSet(id, true); S.bagM = 1; S.bagOff = 0; } sfx('equip'); save(); renderSheet(); select(id); const w = invWeight(); $('desc').textContent = S.bag === id ? eul(it0(id)) + (id === 'carrier' ? ' 끌고 간다. 바퀴 소리가 난다. ' : ' 멨다. ') + '이제 ' + carry() + 'kg까지 든다.' : eul(it0(id)) + (id === 'carrier' ? ' 놓았다. ' : ' 벗었다. ') + carry() + 'kg까지 든다.' + (w > carry() ? ' 지금 짐이 넘쳐서 걸음이 느려진다.' : ''); return; }
   if (WEAP[id] || RANGED[id]) { equip(id); renderSheet(); select(id); $('desc').textContent = S.eq === id ? eul(ITEMS[id].n) + ' 손에 들었다. ' + wstat(id) + '.' : eul(ITEMS[id].n) + ' 가방에 넣었다.'; return; }
   if (id === 'sample') {
     const n = S.inv.filter(v => v === 'sample').length, s = S.inv.indexOf('sanitizer');
@@ -1635,22 +1641,52 @@ function sleep() {
   closeSheet(); fade('문 잠그고 잤다.', () => { const hrs = Math.round((100 - S.fatigue) / 12); passTime(hrs * 60); S.fatigue = 100; S.hunger = clamp100(S.hunger - hrs * 2); S.thirst = clamp100(S.thirst - hrs * 3); });
 }
 let moodKey = '';
-function moods() {                                      // 문제가 있을 때만 뜬다
+const statOpen = () => $('stat').style.display === 'flex';
+function vitals() {                                     // 화면 왼쪽 위에 늘 떠 있는 네 줄
+  const V = [S.hp, S.hunger, S.thirst, S.fatigue], R = $('vit').children;
+  for (let i = 0; i < 4; i++) { const v = clamp(V[i], 0, 100), b = R[i].lastElementChild.firstElementChild, w = Math.round(v) + '%'; if (b.style.width !== w) b.style.width = w; const c = v < 25 ? 'low' : ''; if (R[i].className !== c) R[i].className = c; }
+}
+function moodList() {
   const L = []; const add = (v, a, b) => { if (v < 35) L.push([v < 15 ? b : a, v < 15]); };
   add(S.thirst, '목마름', '심한 갈증'); add(S.hunger, '배고픔', '굶주림'); add(S.fatigue, '졸림', '탈진');
   if (S.inf > 0) L.push(['감염 ' + Math.ceil(S.inf) + '%', S.inf >= 50]);
   if (S.hp < 60) L.push([S.hp < 30 ? '중상' : '다침', S.hp < 30]);
-  if (invWeight() > carry() * 0.8) L.push(['짐이 무겁다', false]);
+  if (invWeight() > carry() * 0.8) L.push([invWeight() > carry() ? '짐이 넘친다' : '짐이 무겁다', invWeight() > carry()]);
+  return L;
+}
+function renderStat() {                                 // 내 상태 창
+  $('stn').textContent = S.ch.name; $('sts').textContent = MAJORS[S.ch.mj] + ' 3학년 · ' + (S.deaths + 1) + '번째 학생 · 3월 ' + (2 + gameDay) + '일';
+  const L = $('stl'), R = $('str'); L.textContent = ''; R.textContent = '';
+  const bar = (n, v, bad) => { const d = document.createElement('div'); d.className = 'pbar' + (bad || v < 25 ? ' bad' : ''); d.innerHTML = '<span></span><b></b><em><i></i></em>'; d.children[0].textContent = n; d.children[1].textContent = Math.round(v); d.children[2].firstChild.style.width = clamp(v, 0, 100) + '%'; L.appendChild(d); };
+  bar('체력', S.hp); bar('배부름', S.hunger); bar('수분', S.thirst); bar('기력', S.fatigue); if (S.inf > 0) bar('감염', S.inf, 1);
+  const M0 = moodList(), tg = document.createElement('div'); tg.className = 'tags'; if (!M0.length) M0.push(['지금은 괜찮다', false]); for (const [t, bad] of M0) { const s = document.createElement('span'); s.textContent = t; if (bad) s.className = 'bad'; tg.appendChild(s); } L.appendChild(tg);
+  const row = (h, t, neg) => { const d = document.createElement('div'); d.className = neg ? 'pr neg' : 'pr'; const s = document.createElement('span'); s.textContent = h; const p = document.createElement('p'); p.textContent = t; d.append(s, p); R.appendChild(d); };
+  const e = eqOf(), bg = bagOf(), w = invWeight();
+  row('손에 든 것', e ? ITEMS[e].n + ' · ' + wstat(e) : '맨손 · 밀치기만 된다');
+  row('가방', bg ? ITEMS[bg].n + ' · +' + BAGS[bg] + 'kg' + (bg === 'carrier' ? ' · 바퀴 소리가 난다' : '') : '없음 · 가방을 주워서 메면 더 든다');
+  row('짐', w.toFixed(1) + ' / ' + carry() + 'kg' + (w > carry() ? ' · 넘쳐서 걸음이 느리다' : w > carry() * 0.8 ? ' · 무거워서 조금 느리다' : ''), w > carry());
+  for (const k of S.ch.tr) { const t = TRAITS[k]; row(t[3] ? '장점' : '단점', t[0] + ' — ' + t[1], !t[3]); }
+}
+function toggleStat() { const on = !statOpen(); if (on) { if (sheetOpen) closeSheet(); if (phoneOpen()) togglePhone(); renderStat(); } $('stat').style.display = on ? 'flex' : 'none'; }
+function moods() {                                      // 문제가 있을 때만 뜬다
+  const L = moodList();
   const key = L.join('|'); if (key === moodKey) return; moodKey = key;
   const el = $('mood'); el.textContent = ''; for (const [t, bad] of L) { const s = document.createElement('span'); s.textContent = t; if (bad) s.className = 'bad'; el.appendChild(s); }
 }
 
 /* ---------- 가방과 보관함 화면 ---------- */
 let sel = null;
+function dropItem(id) {                                 // 발밑에 내려놓는다. 없어지는 게 아니라 그 자리에 남는다
+  const i = S.inv.indexOf(id); if (i < 0 || id === 'phone') return; S.inv.splice(i, 1);
+  if (S.scene === 'in') { const tx = Math.floor(pl.x), ty = Math.floor(pl.y), d = S.drops.find(q => (q.f || 9) === S.floor && q.x === tx && q.y === ty && q.label === '내려놓은 물건' && S.conts[q.id]); if (d) S.conts[d.id].push(id); else addDrop(pl.x, pl.y, '내려놓은 물건', [id]); }
+  else { if (!S.wd) S.wd = []; const b = S.wd.find(q => q.d && Math.hypot(q.x - pl.x, q.y - pl.y) < 1.5); if (b) b.L.push(id); else S.wd.push({ x: pl.x, y: pl.y, L: [id], d: 1 }); }
+  sfx('put'); syncEqQuiet(); renderSheet(); if (S.inv.indexOf(id) >= 0) select(id); $('desc').textContent = eul(ITEMS[id].n) + ' 발밑에 내려놨다.';
+}
 function select(id) {
-  sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id];
-  const lab = note ? '읽기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
-  $('desc').textContent = note ? it.n : it.n + ' — ' + it.d + (wpn ? ' ' + wstat(id) + '.' : ''); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
+  sel = id; const it = ITEMS[id], f = FOOD[id], b = $('useb'), note = id.slice(0, 2) === 'n:', wpn = WEAP[id] || RANGED[id], bg = BAGS[id], n = S.inv.filter(v => v === id).length;
+  const lab = note ? '읽기' : wpn ? (S.eq === id ? '집어넣기' : '손에 들기') : bg ? (id === 'carrier' ? (S.bag === id ? '놓기' : '끌고 가기') : S.bag === id ? '벗기' : '메기') : f ? (it.c === '음료' ? '마시기' : '먹기') : id === 'sample' ? '치료제 만들기' : MED[id] || id === 'cure' ? '쓰기' : '';
+  $('desc').textContent = note ? it.n : it.n + ' — ' + it.d + (wpn ? ' ' + wstat(id) + '.' : bg ? (id === 'carrier' ? ' 끌고 가면 ' : ' 메면 ') + bg + 'kg을 더 든다.' : ''); b.style.display = lab ? 'block' : 'none'; b.textContent = lab;
+  const db = $('dropb'); db.style.display = id === 'phone' || sheetObj ? 'none' : 'block'; db.textContent = n > 1 ? '1개 버리기' : '버리기';
 }
 let sheetOpen = false, sheetObj = null;
 function rowsOf(list) { const m = new Map(); for (const id of list) m.set(id, (m.get(id) || 0) + 1); return [...m.entries()].sort((a, b) => ITEMS[a[0]].c.localeCompare(ITEMS[b[0]].c, 'ko') || ITEMS[a[0]].n.localeCompare(ITEMS[b[0]].n, 'ko')); }
@@ -1658,9 +1694,9 @@ function fillList(el, list, onTap, empty) {
   el.textContent = '';
   const rows = rowsOf(list); if (!rows.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = empty; el.appendChild(p); return; }
   for (const [id, n] of rows) {
-    const it = ITEMS[id], b = document.createElement('button'), mine = el.id === 'ilist' && S.eq === id, ci = CATI[id.slice(0, 2) === 'n:' ? '기록' : it.c] || CATI['잡화']; b.className = mine ? 'row eq' : 'row';
+    const it = ITEMS[id], b = document.createElement('button'), mine = el.id === 'ilist' && (S.eq === id || S.bag === id), ci = CATI[id.slice(0, 2) === 'n:' ? '기록' : it.c] || CATI['잡화']; b.className = mine ? 'row eq' : 'row';
     const c = document.createElement('span'); c.className = 'ic'; c.style.background = ci[0]; c.innerHTML = (WEAP[id] || RANGED[id]) && WVIS[id] ? ICON[WVIS[id][0]] : SVGF(ci[1]);
-    const nm = document.createElement('span'); nm.className = 'nm'; const t1 = document.createElement('b'), t2 = document.createElement('i'); t1.textContent = it.n + (n > 1 ? ' ×' + n : ''); t2.textContent = (mine ? '손에 듦 · ' : '') + (wstat(id) || (id.slice(0, 2) === 'n:' ? '기록' : it.c)); nm.append(t1, t2);
+    const nm = document.createElement('span'); nm.className = 'nm'; const t1 = document.createElement('b'), t2 = document.createElement('i'); t1.textContent = it.n + (n > 1 ? ' ×' + n : ''); t2.textContent = (el.id === 'ilist' && S.eq === id ? '손에 듦 · ' : '') + (wstat(id) || (BAGS[id] ? (el.id === 'ilist' && S.bag === id ? (id === 'carrier' ? '끌고 있음' : '멘 가방') : '가방') + ' · +' + BAGS[id] + 'kg' : id.slice(0, 2) === 'n:' ? '기록' : it.c)); nm.append(t1, t2);
     const w = document.createElement('span'); w.className = 'wt'; w.textContent = (it.w * n).toFixed(2).replace(/\.?0+$/, '') + 'kg';
     b.append(c, nm, w);
     let hold = 0, held = false;
@@ -1670,7 +1706,8 @@ function fillList(el, list, onTap, empty) {
     el.appendChild(b);
   }
 }
-const syncEqQuiet = () => { if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null; };
+const it0 = id => ITEMS[id].n;
+const syncEqQuiet = () => { if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null; if (S.bag && S.inv.indexOf(S.bag) < 0) bagSet(null, true); };
 function renderSheet() {
   scanInv(); syncEqQuiet();
   const w = invWeight(); $('wt').textContent = w.toFixed(1) + ' / ' + carry() + 'kg'; $('wt').className = w > carry() * 0.8 ? 'heavy' : '';
@@ -1681,19 +1718,24 @@ function renderSheet() {
   }
   fillList($('ilist'), S.inv, id => { if (!sheetObj) { select(id); return; } S.inv.splice(S.inv.indexOf(id), 1); lootOf(sheetObj).push(id); sfx('put'); syncEqQuiet(); renderSheet(); }, '가방이 비어 있다.');
   $('sleepb').style.display = hasC && sheetObj.home && sheetObj.cont === 'bed' ? 'block' : 'none';
-  if (!sel || S.inv.indexOf(sel) < 0) { sel = null; $('useb').style.display = 'none'; }
-  $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나, 마시거나, 손에 들 수 있습니다.' : '물건을 누르면 설명이 나옵니다. 먹을 것은 먹고, 무기는 손에 듭니다.';
+  if (!sel || S.inv.indexOf(sel) < 0) { sel = null; $('useb').style.display = 'none'; $('dropb').style.display = 'none'; }
+  if (hasC) $('dropb').style.display = 'none';
+  $('hint').textContent = hasC ? '누르면 옮깁니다. 가방 물건을 길게 누르면 먹거나, 마시거나, 손에 들 수 있습니다.' : '물건을 누르면 설명이 나옵니다. 필요 없는 건 버리기로 발밑에 내려놓습니다.';
 }
 function openSheet(o) { sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('sheet').style.display = 'flex'; renderSheet(); }
 function closeSheet() { sheetOpen = false; sheetObj = null; $('sheet').style.display = 'none'; save(); }
 $('sheetx').addEventListener('click', closeSheet);
 $('useb').addEventListener('click', () => { if (sel) useItem(sel); });
 $('sleepb').addEventListener('click', sleep);
+$('vit').addEventListener('click', () => { if (started) { sfx('ui'); toggleStat(); } });
+$('stx').addEventListener('click', toggleStat);
+$('stat').addEventListener('click', e => { if (e.target === $('stat')) toggleStat(); });
 $('bag').addEventListener('click', () => { if (started && !busy) { sfx('ui'); sheetOpen ? closeSheet() : openSheet(null); } });
+$('dropb').addEventListener('click', () => { if (sel) dropItem(sel); });
 $('takeall').addEventListener('click', () => { sfx('pick'); const L = lootOf(sheetObj); let left = false; for (const id of L.slice()) { if (invWeight() + ITEMS[id].w > carry()) { left = true; continue; } L.splice(L.indexOf(id), 1); S.inv.push(id); } renderSheet(); if (left) $('desc').textContent = '무거워서 일부는 두고 왔다.'; });
 $('act').addEventListener('click', act);
 $('atk').addEventListener('pointerdown', e => { e.preventDefault(); atkPress(); });
-window.addEventListener('keydown', e => { if (!started) return; if (e.code === 'KeyE') sheetOpen ? closeSheet() : act(); if ((e.code === 'Space' || e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) atkPress(); if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); sheetOpen ? closeSheet() : openSheet(null); } if (e.code === 'Escape' && sheetOpen) closeSheet(); });
+window.addEventListener('keydown', e => { if (!started) return; if (e.code === 'KeyE') sheetOpen ? closeSheet() : act(); if ((e.code === 'Space' || e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) atkPress(); if (e.code === 'KeyC' && started) toggleStat(); if (e.code === 'KeyI' || e.code === 'Tab') { e.preventDefault(); sheetOpen ? closeSheet() : openSheet(null); } if (e.code === 'Escape' && sheetOpen) closeSheet(); });
 
 /* ---------- 실내 그리기 ---------- */
 const BQ = [0, 0, 0, 0, 0, 0, 0, 0], BXW = [{ i: 1, j: 2, len: 1, col: '' }, { i: 2, j: 3, len: 1, col: '' }];
@@ -2057,7 +2099,7 @@ function drawPlaceMarks() {                             // 바깥 화면: 들어
   u.font = '600 10px Pretendard, sans-serif';
   for (const p of M.pois) { if (p.k !== 'bus' || Math.abs(p.x - pl.x) > 30 || Math.abs(p.y - pl.y) > 30) continue; const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < 40 || sx > W - 40 || sy < 80 || sy > H - 20) continue; const t = (p.n || '버스') + ' 정류장', tw = u.measureText(t).width + 10; u.fillStyle = '#3a5f8a'; u.fillRect(sx - 1, sy - 22, 2, 22); u.fillRect(Math.round(sx - tw / 2), Math.round(sy - 36), Math.round(tw), 15); u.fillStyle = '#fff'; u.fillText(t, sx, sy - 25); }
   u.font = '700 12px Pretendard, sans-serif';
-  for (const b of S.wd || []) { const sx = SX(b.x, b.y), sy = SY(b.x, b.y); u.fillStyle = '#3d5a80'; u.fillRect(sx - 7, sy - 12, 14, 12); u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(sx - 34, sy - 32, 68, 17); u.fillStyle = '#fff'; u.fillText('떨어진 가방', sx, sy - 19); }
+  for (const b of S.wd || []) { const sx = SX(b.x, b.y), sy = SY(b.x, b.y); u.fillStyle = '#3d5a80'; u.fillRect(sx - 7, sy - 12, 14, 12); u.fillStyle = 'rgba(24,28,34,.7)'; u.fillRect(sx - 34, sy - 32, 68, 17); u.fillStyle = '#fff'; u.fillText(b.d ? '내려놓은 물건' : '떨어진 가방', sx, sy - 19); }
   for (const p of PLACES) { const sx = SX(p.x, p.y), sy = SY(p.x, p.y); if (sx < -40 || sx > W + 40 || sy < 0 || sy > H) continue; const tw = u.measureText(p.n).width + 14; u.fillStyle = '#b5482f'; u.fillRect(sx - tw / 2, sy - 44, tw, 20); u.fillRect(sx - 1, sy - 24, 2, 20); u.fillStyle = '#fff'; u.fillText(p.n, sx, sy - 30); }
   const st = PLACES[0]; if (!st || !S.fl.act1 || S.fl.act2) return; const sx = SX(st.x, st.y), sy = SY(st.x, st.y); if (sx > 60 && sx < W - 60 && sy > 60 && sy < H - 60) return;
   const a = Math.atan2(sy - H / 2, sx - W / 2), r = Math.min(W, H) / 2 - 46, cx = W / 2 + Math.cos(a) * r * (W / H) * 0.82, cy = H / 2 + Math.sin(a) * r, d = Math.hypot(st.x - pl.x, st.y - pl.y);
@@ -2164,6 +2206,15 @@ function syncEq() {                                     // 든 것이 가방에�
   if (S.eq && S.inv.indexOf(S.eq) < 0) S.eq = null;
   if (!S.eqM && !S.eqOff) { const b = bestWeapon(); if (b && b !== S.eq && (!S.eq || !WEAP[S.eq] || WEAP[b][0] > WEAP[S.eq][0])) { S.eq = b; if (started && !sheetOpen && !fading) toast(eul(ITEMS[b].n) + ' 손에 들었다.', 1600); } }   // 직접 고른 적이 없으면 더 센 걸 주울 때마다 바꿔 든다
 }
+function bagSet(id, quiet) {                             // 가방을 메거나 벗는다
+  S.bag = id; PACK = (id && PACKV[id]) || [0.075, 0.2]; sprZ = 0;
+  if (!quiet && id) toast(eul(ITEMS[id].n) + ' 멨다. 이제 ' + carry() + 'kg까지 든다.', 2400);
+}
+function syncBag() {                                    // 직접 고른 적이 없으면 주운 것 중 제일 큰 가방을 멘다. 캐리어는 시끄러워서 알아서 메지는 않는다
+  if (S.bag && S.inv.indexOf(S.bag) < 0) bagSet(null, true);
+  if (S.bagM || S.bagOff) return; let b = null; for (const k in BAGS) if (k !== 'carrier' && S.inv.indexOf(k) >= 0 && (!b || BAGS[k] > BAGS[b])) b = k;
+  if (b && b !== S.bag && (!S.bag || BAGS[b] > BAGS[S.bag])) bagSet(b, !started || sheetOpen || fading);
+}
 function equip(id) { if (S.eq === id) { S.eq = null; S.eqOff = 1; } else { S.eq = id; S.eqOff = 0; S.eqM = 1; } sfx('equip'); save(); }
 function wstat(id) {                                    // 가방과 설명에 쓰는 한 줄
   if (WEAP[id]) return '공격 ' + WEAP[id][0] + ' · 간격 ' + WEAP[id][1] + '초 · 내구 ' + durOf(id) + '/' + WDUR[id];
@@ -2190,7 +2241,7 @@ function aimFind() {                                    // 공격 버튼이 노�
   if (bz) { const wp = e && WEAP[e] ? e : null; aim = { z: bz, label: wp ? ITEMS[wp].n + ' 휘두르기' : '밀치기' }; }
 }
 function atkPress() {                                   // 공격 버튼: 노릴 게 없어도 휘두른다
-  if (!started || fading || sheetOpen || mapOpen || phoneOpen() || $('cc').style.display === 'block') return;
+  if (!started || fading || sheetOpen || mapOpen || phoneOpen() || statOpen() || $('cc').style.display === 'block') return;
   if (busy > 0) { if (busyKey) cancelBusy(); else return; }
   if (hold) { toast('들고 있는 것부터 내려놔야 한다.', 1400); return; }
   if (atkCd > 0) return;
@@ -2200,16 +2251,22 @@ function atkPress() {                                   // 공격 버튼: 노릴
   if (e && RANGED[e]) { atkCd = 0.35; toast(S.inv.indexOf(RANGED[e][0]) < 0 ? iga(ITEMS[RANGED[e][0]].n) + ' 없다.' : '쏠 만한 게 안 보인다.', 1100); return; }
   const wp = e && WEAP[e] ? e : null; atkCd = (wp ? WEAP[wp][1] : 0.7) * 0.7; swing(wp ? 'melee' : 'push', wp); sfx('swing'); noise(pl.x, pl.y, 2.5); S.fatigue = clamp100(S.fatigue - 0.3);
 }
-function attack(z) {
+function attack(z) {                                    // 휘두르면 앞쪽에 몰려 있는 것들이 같이 맞는다: 긴 것과 맨손 밀치기는 셋까지, 짧은 것은 둘까지
   if (atkCd > 0) return; const e = eqOf(), wp = e && WEAP[e] ? e : null, dmg = Math.round((wp ? WEAP[wp][0] : 6) * (has('brawl') ? 1.15 : 1)); atkCd = wp ? WEAP[wp][1] : 0.7;
-  let dx = z.x - pl.x, dy = z.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; pl.dir = dir8(dx, dy);
-  const inW = S.scene === 'world';
-  for (let s = 0; s < (wp ? 4 : 9); s++) { const nx = z.x + dx * 0.15, ny = z.y + dy * 0.15; if (inW ? !!insideBuilding(nx, ny) : solidIn(Math.floor(nx), Math.floor(ny))) break; z.x = nx; z.y = ny; }
-  if (!z.mh) z.mh = Math.max(100, z.hp); z.hb = 3; z.wu = 0;                                          // 맞으면 덮치려던 동작이 끊긴다
-  z.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); z.hp -= dmg; z.st = 'chase'; z.mem = 8; S.fatigue = clamp100(S.fatigue - (wp ? 1.6 : 0.8)); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
-  swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove'); marks.push({ x: z.x, y: z.y, t0: performance.now(), txt: '-' + dmg });
+  const long = wp && WVIS[wp] && WVIS[wp][0] === 'long', cap = !wp || long ? 3 : 2, reach = long ? 2.05 : 1.9, inW = S.scene === 'world', A = inW ? wz : zoms;
+  let fx0 = z.x - pl.x, fy0 = z.y - pl.y; const l0 = Math.hypot(fx0, fy0) || 1; fx0 /= l0; fy0 /= l0; pl.dir = dir8(fx0, fy0);
+  const more = []; for (const o of A) { if (o === z) continue; const ox = o.x - pl.x, oy = o.y - pl.y, od = Math.hypot(ox, oy); if (od < reach && ((ox * fx0 + oy * fy0) / (od || 1) > 0.45 || Math.hypot(o.x - z.x, o.y - z.y) < 0.9) && (inW || losT(pl.x, pl.y, o.x, o.y))) more.push([od, o]); }
+  more.sort((p, q) => p[0] - q[0]); const hit = [z].concat(more.slice(0, cap - 1).map(p => p[1]));
+  for (const t of hit) {
+    let dx = t.x - pl.x, dy = t.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    for (let s = 0; s < (wp ? 4 : 9); s++) { const nx = t.x + dx * 0.15, ny = t.y + dy * 0.15; if (inW ? !!insideBuilding(nx, ny) : solidIn(Math.floor(nx), Math.floor(ny))) break; t.x = nx; t.y = ny; }
+    if (!t.mh) t.mh = Math.max(100, t.hp); t.hb = 3; t.wu = 0;                                        // 맞으면 덮치려던 동작이 끊긴다
+    t.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); t.hp -= dmg; t.st = 'chase'; t.mem = 8; marks.push({ x: t.x, y: t.y, t0: performance.now(), txt: '-' + dmg });
+  }
+  S.fatigue = clamp100(S.fatigue - (wp ? 1.6 : 0.8) - (hit.length - 1) * 0.4); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
+  swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove');
   if (wp) wear(wp);
-  zfin(z);
+  for (const t of hit) zfin(t);
 }
 function zWind(z) { if (!S.fl.tipW) { S.fl.tipW = 1; toast('느낌표가 뜨면 곧 덮친다. 그 사이에 물러나면 피한다.', 3600); } z.wu = 0.38; z.ak = Math.random() < 0.3 ? 'bite' : 'claw'; z.dir = dir8(pl.x - z.x, pl.y - z.y); sfx('snarl'); }
 function zHit(z, d) {                                   // 팔을 들었다가 덮친다. 그 틈에 물러나면 헛친다
@@ -2218,7 +2275,8 @@ function zHit(z, d) {                                   // 팔을 들었다가 �
   const bite = z.ak === 'bite';
   S.hp = Math.max(0, S.hp - (bite ? 10 : 5) * (has('frail') ? 1.3 : 1)); S.inf = Math.min(100, S.inf + (bite ? 8 : 2)); hitT = 0.35; toast(bite ? '물렸다.' : '할퀴였다.', 1200); sfx(bite ? 'bite' : 'claw'); sfx('hurt');
   if (busy > 0 && busyKey) cancelBusy(true);
-  if (phoneOpen()) togglePhone();                        // 폰 보다가 맞으면 폰부터 내린다
+  if (phoneOpen()) togglePhone();                        // 폰이나 상태 창을 보다가 맞으면 창부터 내린다
+  if (statOpen()) toggleStat();
 }
 const marks = [], bangs = [], bars = [], shots = [];
 function drawCombat() {                                 // 노린 대상 고리, 체력 막대, 덮치기 직전 느낌표, 떠오르는 숫자, 날아가는 것
@@ -2248,14 +2306,14 @@ function zfin(z) {
   }
 }
 function die(why) {
-  if (fading) return; closeSheet(); if (phoneOpen()) togglePhone(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
+  if (fading) return; closeSheet(); if (phoneOpen()) togglePhone(); if (statOpen()) toggleStat(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
   if (S.scene === 'world' && bag.length) { if (!S.wd) S.wd = []; S.wd.push({ x: pl.x, y: pl.y, L: bag }); }
   if (S.scene === 'in') { addDrop(pl.x, pl.y, '떨어진 가방', bag); if (why === 'turn') zoms.push({ x: pl.x, y: pl.y, hp: 100, st: 'idle', dir: pl.dir, step: 0, stun: 3, cd: 0, mem: 0, wt: 3, bt: 0, ht: 0, ex: 1 }); }
   S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라 돌아오지 못했다.' : '쓰러졌다.') + ' 9층 다른 방 학생이 이어서 한다.');
   fade(why === 'turn' ? '열이 계속 오르더니 정신이 끊겼다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.' : '더는 못 일어났다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.', () => {
     S.scene = 'in'; S.inv = ['phone', 'mask']; S.hp = 100; S.inf = 0; S.infHold = 0; S.hunger = 60; S.thirst = 60; S.fatigue = 80; passTime(120);
     S.floor = 9; buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; for (const z of zoms) { z.st = 'idle'; z.mem = 0; }
-    S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; started = false; openCreator(true);                 // 다음 학생도 이름과 특성을 직접 정한다
+    S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.bagM = 0; S.bagOff = 0; bagSet(null, true); started = false; openCreator(true);                 // 다음 학생도 이름과 특성을 직접 정한다
   });
 }
 function zomTick(dt) {
@@ -2334,7 +2392,7 @@ function rollTraits() {
   const a = rnd(pos), b = rnd(pos.filter(k => TRAITS[k][2] !== TRAITS[a][2])), n = rnd(neg.filter(k => TRAITS[k][2] !== TRAITS[a][2] && TRAITS[k][2] !== TRAITS[b][2]));
   return [a, b, n];
 }
-function applyLook() { const c = S.ch; C.jacket = hex(JCOL[c.jk]); C.rib = hex(shade(JCOL[c.jk], 0.8)); C.pants = hex(PCOL[c.pt]); C.hair = hex(HCOL[c.hc]); HAIR = c.hair; sprZ = 0; }
+function applyLook() { const c = S.ch; C.jacket = hex(JCOL[c.jk]); C.rib = hex(shade(JCOL[c.jk], 0.8)); C.pants = hex(PCOL[c.pt]); C.hair = hex(HCOL[c.hc]); HAIR = c.hair; PACK = (S.bag && PACKV[S.bag]) || [0.075, 0.2]; sprZ = 0; }
 let ccT = 0, ccF = 0;
 function ccDraw() {                                     // 미리보기: 걸으면서 천천히 돈다
   const cv2 = $('ccv'), s = renderChar(11, ((ccF >> 4) % 8) * Math.PI / 4, (ccF % 8) / 8 * Math.PI * 2, 1); ccF++;
@@ -2683,7 +2741,7 @@ function nextStory() {
 }
 $('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
 function newGame() {
-  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.rdS = 0; S.rdN = 0; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
+  S.seed = (Math.random() * 1e9) | 0; S.scene = 'in'; S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.bag = null; S.bagM = 0; S.bagOff = 0; PACK = [0.075, 0.2]; S.rdS = 0; S.rdN = 0; S.inv = ['phone', 'idcard', 'cardkey', 'mask']; S.conts = {}; S.doors = {}; S.wx = S.wy = 0; S.hunger = 80; S.thirst = 75; S.fatigue = 90; S.hp = 100; S.inf = 0; S.infHold = 0; S.zf = {}; S.floor = 9; S.fl = {}; S.ev = {}; S.mute = false; S.mv = {}; hold = null; S.notes = {}; S.log = []; S.seenF = { 9: 1 }; S.drops = []; S.deaths = 0;
   gameMin = 520; gameDay = 0; applyLook(); buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; pl.dir = 1;
   $('start').style.display = 'none'; storyI = 0; showStory();
 }
@@ -2704,7 +2762,7 @@ function frame(t) {
     const m = Math.hypot(ix, iy); if (busy > 0 && busyKey && m > 0.6) cancelBusy(); pl.moving = m > 0.15 && !busy; if (pl.at > 0) pl.at -= dt;
     if (busy > 0) { busy -= dt; if (busyKey) { dragT -= dt; if (dragT <= 0) { dragT = 0.7; sfx('drag'); } } if (busy <= 0) { busy = 0; busyKey = ''; const f = busyFn; busyFn = null; if (f) f(); } }
     else if (pl.moving) {
-      const sprint = pl.run || keys.ShiftLeft, load = invWeight() / carry(), slow = (load > 0.8 ? 1 - (load - 0.8) * (has('hike') ? 0.8 : 1.6) : 1) * (S.hunger < 15 || S.thirst < 15 ? 0.8 : 1) * (S.fatigue < 15 ? 0.75 : 1);   // 짐이 한도의 80%를 넘으면 느려진다
+      const sprint = pl.run || keys.ShiftLeft, load = invWeight() / carry(), slow = (load > 0.8 ? Math.max(0.3, 1 - (load - 0.8) * (has('hike') ? 0.8 : 1.6)) : 1) * (S.hunger < 15 || S.thirst < 15 ? 0.8 : 1) * (S.fatigue < 15 ? 0.75 : 1);   // 짐이 한도의 80%를 넘으면 느려진다
       const k = Math.min(1, m), sp = (hold ? 3.8 * (HEAVY[hold.k] ? 0.32 : 0.5) : sprint && S.fatigue >= 15 ? (has('track') ? 7.7 : 7) : 3.8) * k * slow, nx = ix / m, ny = iy / m;
       /* 화면 방향을 격자 방향으로: 화면 오른쪽 = (+x,-y), 화면 아래 = (+x,+y) */
       let wx = nx * 0.5 + ny, wy = -nx * 0.5 + ny; const wl = Math.hypot(wx, wy); wx /= wl; wy /= wl;
@@ -2713,7 +2771,7 @@ function frame(t) {
       pl.step += Math.hypot(pl.x - bx, pl.y - by) / (sprint ? 3.3 : 2.3) * Math.PI * 2;
       if (!(pl.at > 0)) pl.dir = dir8(wx, wy);
       { const sn = Math.floor(pl.step / Math.PI); if (sn !== stepN) { stepN = sn; sfx('step', hold ? 1.5 : sprint && S.fatigue >= 15 ? 1.5 : has('soft') ? 0.6 : 1); } }
-      { stepT -= dt; if (stepT <= 0) { stepT = 0.4; const sprinting = sprint && S.fatigue >= 15; noise(pl.x, pl.y, hold ? 5 : sprinting ? 7 : 2.2 * (has('soft') ? 0.6 : 1) * (has('loud') ? 1.5 : 1), !!hold || sprinting); } }
+      { stepT -= dt; if (stepT <= 0) { stepT = 0.4; const sprinting = sprint && S.fatigue >= 15; const cr = bagOf() === 'carrier'; noise(pl.x, pl.y, hold ? 5 : sprinting ? 7 : cr ? 5 : 2.2 * (has('soft') ? 0.6 : 1) * (has('loud') ? 1.5 : 1), !!hold || sprinting || cr); } }   // 캐리어는 바퀴 소리가 난다
     }
    } else { pl.moving = false; $('act').className = 'rb off'; $('actl').style.display = 'none'; }
     hud(dt); if (!fading) { if (S.scene === 'in') zomTick(dt); else worldTick(dt); }     // 가방을 여는 동안에도 시간은 흐른다

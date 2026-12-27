@@ -80,6 +80,24 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .tb:active{background:rgba(24,28,34,.9)}
 .tb.on{background:#b5482f;border-color:#fff}
 #look{display:none}
+#vit{position:fixed;left:26px;top:62px;width:132px;padding:7px 9px 5px;border:0;border-radius:6px;background:rgba(24,28,34,.62);color:#fff;font-family:Pretendard,sans-serif;text-align:left;touch-action:none}
+#vit div{display:flex;align-items:center;gap:6px;height:13px}
+#vit span{flex:0 0 24px;font-size:10px;font-weight:700;line-height:1}
+#vit em{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+#vit em b{display:block;height:100%;border-radius:3px}
+#vit div.low span{color:#ffb347}
+#vit u{display:block;margin-top:3px;font-size:9px;font-weight:600;text-decoration:none;color:rgba(255,255,255,.7);text-align:right}
+#vit:active{background:rgba(24,28,34,.85)}
+#stat{position:fixed;inset:0;z-index:5;background:rgba(24,28,34,.5);display:none;align-items:center;justify-content:center}
+#stat .box{width:min(640px,calc(100% - 40px));max-height:calc(100% - 20px);background:var(--paper);border:1px solid var(--ink);border-radius:8px;display:flex;flex-direction:column;overflow:hidden}
+#stat header{flex:none;display:flex;align-items:baseline;gap:10px;padding:12px 14px 10px;border-bottom:1px solid var(--line)}
+#stat header b{font-size:17px;font-weight:800}
+#stat header span{flex:1;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stx{align-self:center;border:1px solid var(--line);background:var(--paper);border-radius:4px;padding:8px 12px;font:600 13px Pretendard,sans-serif;color:var(--ink)}
+#stat .cols{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.15fr;gap:0 18px;padding:2px 14px 12px;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+#stat .tags{display:flex;flex-wrap:wrap;gap:5px;padding-top:10px}
+#stat .tags span{font-size:12px;font-weight:700;padding:4px 8px;border-radius:5px;background:#e4e0d6;color:var(--ink)}
+#stat .tags span.bad{background:#b5482f;color:#fff}
 #mood{position:fixed;right:26px;top:62px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}
 #mood span{background:rgba(24,28,34,.62);color:#fff;border-radius:6px;padding:5px 9px;font-size:12px;font-weight:600}
 #mood span.bad{background:#b5482f}
@@ -100,6 +118,11 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <button class="rb" id="bag" aria-label="가방"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 4a3 3 0 0 1 6 0v1h1.500A3.500 3.500 0 0 1 20 8.500V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8.500A3.500 3.500 0 0 1 7.500 5H9zm2 1h2V4a1 1 0 0 0-2 0zM7 13v5h10v-5zm2-4.500V10h6V8.500z"/></svg><span>가방</span></button>
 <button class="rb off" id="act" aria-label="행동"><i></i></button>
 <button class="rb" id="atk" aria-label="공격"><i></i><span id="atkn">맨손</span><em id="atkd"><b></b></em><u id="atkc"></u></button>
+<button id="vit" aria-label="내 상태 열기"><div><span>체력</span><em><b style="background:#d2553a"></b></em></div><div><span>허기</span><em><b style="background:#d9a520"></b></em></div><div><span>수분</span><em><b style="background:#4a90c2"></b></em></div><div><span>기력</span><em><b style="background:#5aa469"></b></em></div><u>상태 보기</u></button>
+<div id="stat"><div class="box">
+  <header><b id="stn"></b><span id="sts"></span><button id="stx">닫기</button></header>
+  <div class="cols"><div id="stl"></div><div id="str"></div></div>
+</div></div>
 <div id="actl"></div>
 <div id="busyb"><span></span><em><b></b></em></div>
 <div id="sms"><h3>긴급재난문자</h3><p id="smst"></p><div class="b"><button id="smsm">무음으로 돌리기</button><button id="smsx">확인</button></div></div>
@@ -217,6 +240,7 @@ button.pr p{font-weight:600}
 #sfoot{padding:10px 14px 14px;border-top:1px solid var(--line);min-height:64px}
 #selrow{display:flex;gap:10px;align-items:center}
 #desc{flex:1;font-size:14px;line-height:1.5;word-break:keep-all;min-height:21px}
+#dropb{display:none;flex:0 0 auto;height:40px;padding:0 12px;border:1px solid var(--ink);border-radius:4px;background:var(--paper);color:var(--ink);font:700 13px Pretendard,sans-serif;white-space:nowrap}
 #useb{display:none;flex:0 0 auto;height:40px;padding:0 16px;border:0;border-radius:4px;background:var(--ink);color:var(--paper);font:700 14px Pretendard,sans-serif}
 .sbtn{display:flex;gap:6px}
 #sleepb{display:none}
@@ -235,7 +259,7 @@ button.pr p{font-weight:600}
     <div class="sec" id="csec"><div class="sech"><b id="ctitle"></b><span class="sbtn"><button id="sleepb">자기</button><button id="takeall">전부 담기</button></span></div><div id="clist"></div></div>
     <div class="sec"><div class="sech"><b>내 가방</b></div><div id="ilist"></div></div>
   </div>
-  <div id="sfoot"><div id="selrow"><div id="desc"></div><button id="useb"></button></div><div id="hint"></div></div>
+  <div id="sfoot"><div id="selrow"><div id="desc"></div><button id="dropb">버리기</button><button id="useb"></button></div><div id="hint"></div></div>
 </div>
 <div id="intro"><div id="introt"></div><div id="introf"><span id="introc"></span><span>화면을 누르면 넘어갑니다</span><button id="skip">건너뛰기</button></div></div>
 <div id="fade"></div>
@@ -307,7 +331,7 @@ button.pr p{font-weight:600}
   <div class="tl">
     <h1>휴강</h1>
     <div class="when">2021년 3월, 시흥 정왕동</div>
-    <p>사전 빌드 0.21. 가로 화면 전용입니다.</p>
+    <p>사전 빌드 0.22. 가로 화면 전용입니다.</p>
     <small id="credit2"></small>
   </div>
   <div class="tr">
@@ -325,6 +349,6 @@ button.pr p{font-weight:600}
 
 </div>
 
-<script src="game.js?v=0.21"></script>
+<script src="game.js?v=0.22"></script>
 </body>
 </html>

@@ -457,6 +457,75 @@ function mkGrain() {                                    // 바닥 얼룩: 4px = 
   for (let i = 0; i < 520; i++) { const v = hash2(i, 77); x.fillStyle = v > 0.5 ? 'rgba(255,255,255,' + (0.05 + hash2(i, 5) * 0.09) + ')' : 'rgba(30,34,40,' + (0.04 + hash2(i, 9) * 0.08) + ')'; x.fillRect(Math.floor(hash2(i, 1) * 96), Math.floor(hash2(i, 2) * 96), 1 + Math.floor(hash2(i, 3) * 3), 1 + Math.floor(hash2(i, 4) * 2)); }
   const p = g.createPattern(c, 'repeat'); if (p.setTransform) p.setTransform(new DOMMatrix().scale(0.25)); return p;
 }
+/* 벽 그림 모아 두기: 창·문·간판을 벽마다 작은 그림으로 한 번 그려 두고, 매 장에는 그 그림 한 장만 기울여 붙인다.
+   글자는 선명한 겹에 따로 쓰니까 벽 좌표로 적어 둔다: [x, 너비, y, 높이, 글, 판 색, 세로쓰기, 가까이서만] */
+const WT = [], WCL = [], WCMAX = 6e6, WCOFF = /[?&]wlive=1/.test(location.search); let WCP = 0, wcMs = 0, wcTick = 0;
+function wcDrop(e) { const i = WCL.indexOf(e); if (i >= 0) WCL.splice(i, 1); WCP -= e.px; e.c.width = e.c.height = 0; if (e.w._c === e) e.w._c = null; }
+function wallGet(b, w, P, L8, hm, lv) {
+  const h8 = hm * 8, big = L8 * h8, q = Z * D >= 9 && big < 70000 ? 2 : 1, sig = lv + (b.closed ? 4 : 0) + q * 8 + Math.round(h8) * 32;
+  let e = w._c; if (e && e.sig === sig) { e.tick = wcTick; return e; }
+  if (wcMs > 5 || L8 < 4 || h8 < 4 || big > 600000) return null;      // 한 장에 5ms어치만 새로 그린다
+  const t0 = performance.now(); if (e) wcDrop(e);
+  const cw = Math.ceil(L8 * q), ch = Math.ceil(h8 * q), c = document.createElement('canvas'); c.width = cw; c.height = ch; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.setTransform(q, 0, 0, -q, 0, ch);
+  const sv = g; g = x; WT.length = 0; try { wallArt(b, w, P, L8, hm, lv, 1); } finally { g = sv; }
+  e = w._c = { c, t: WT.slice(), sig, q, px: cw * ch, w, tick: wcTick }; WCL.push(e); WCP += e.px;
+  if (WCP > WCMAX) { WCL.sort((p, r) => p.tick - r.tick); while (WCP > WCMAX * 0.8 && WCL.length && WCL[0].tick < wcTick) wcDrop(WCL[0]); }
+  wcMs += performance.now() - t0; return e;
+}
+function wallArt(b, w, P, L8, hm, lv, alpha) {
+  const lite = lv === 0, md = L8 / 2;
+  g.fillStyle = pats[b.pk || b.k] || pats.comm; g.fillRect(0, 0, L8, hm * 8);
+  if (b.closed) {                                   // 못 들어가는 상가: 셔터를 내리고 자물쇠를 건다
+    g.fillStyle = '#8d9297'; g.fillRect(0, 1, L8, 23); if (!lite) { g.fillStyle = 'rgba(0,0,0,.17)'; for (let yy = 3; yy < 24; yy += 3) g.fillRect(0, yy, L8, 1);
+    g.fillStyle = 'rgba(0,0,0,.28)'; for (let xx = 0; xx < L8; xx += 40) g.fillRect(xx, 1, 1, 23); g.fillStyle = '#d9b13b'; for (let xx = 18; xx < L8; xx += 40) g.fillRect(xx, 2, 4, 4); }
+    g.fillStyle = '#6f7479'; g.fillRect(0, 24, L8, 5);
+  } else if (b.fire && hm > 3) {                    // 소방서: 주황 차고 셔터가 줄지어 있고 그 위에 붉은 119 판
+    g.fillStyle = '#d9d6cf'; g.fillRect(0, 0, L8, 30); for (let xx = 6; xx + 30 <= L8 - 4; xx += 36) { g.fillStyle = '#e8892e'; g.fillRect(xx, 0, 30, 26); if (!lite) { g.fillStyle = 'rgba(120,60,10,.28)'; for (let yy = 4; yy < 26; yy += 5) g.fillRect(xx, yy, 30, 1); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(xx + 9, 15, 12, 5); } }
+  } else if ((b.k === 'comm' || b.shops) && hm > 3) { // 가게: 유리 전면, 문, 차양, 업종 색 간판 띠
+    const sh = b.shops ? bshops(b) : null;
+    g.fillStyle = 'rgba(38,48,60,.8)'; g.fillRect(0, 1, L8, 20); g.fillStyle = 'rgba(160,200,215,.33)'; g.fillRect(0, 11, L8, 9); if (!lite) { g.fillStyle = 'rgba(232,232,226,.75)'; for (let xx = 0; xx < L8; xx += 16) g.fillRect(xx, 1, 1, 20); }
+    const n1 = sh && sh.length ? Math.min(sh.length, 5) : 0, nseg = Math.max(1, Math.min(n1 || 99, Math.floor(L8 / 46) || 1)), sw = L8 / nseg, wi = w.i >> 1;
+    const board = (xx, bw, y0, hh, s, col) => {            // 간판 한 장: 테두리 있는 판. 글자는 선명한 겹에서 벽 기울기대로 쓴다
+      if (lite) { g.fillStyle = col; g.fillRect(xx, y0 - 1, bw, hh + 2); return; }
+      g.fillStyle = shade(col, 0.62); g.fillRect(xx, y0 - 1, bw, hh + 2); g.fillStyle = col; g.fillRect(xx + 1, y0, bw - 2, hh); g.fillStyle = shade(col, 1.16); g.fillRect(xx + 1, y0 + hh - 1, bw - 2, 1);
+      if (s && s.n) WT.push([xx + 1, bw - 2, y0, hh, s.n, col, 0, 0]);
+    };
+    for (let k = 0; k < nseg; k++) { const xx = k * sw, s = n1 ? sh[(k + wi) % n1] : null, col = s ? SHOP[s.s][1] : b.sign, dx = Math.round(xx + sw / 2 - 4.5);
+      board(xx + 1, sw - 2, 21, 11, s, col);
+      if (lite) { g.fillStyle = 'rgba(20,24,30,.85)'; g.fillRect(dx, 1, 9, 16); continue; }
+      g.fillStyle = 'rgba(20,24,30,.85)'; g.fillRect(dx, 1, 9, 16); g.fillStyle = 'rgba(200,225,235,.5)'; g.fillRect(dx + 1, 2, 7, 14); g.fillStyle = '#d9d6cf'; g.fillRect(dx + 4, 8, 1, 3); }
+    if (sh && sh.length > 5 && hm > 6.6 && !b.zc) { const up = sh.slice(5, 9), n2 = Math.max(1, Math.min(up.length, Math.floor(L8 / 40) || 1)), sw2 = L8 / n2; for (let k = 0; k < n2; k++) { const s = up[(k + wi) % up.length]; board(k * sw2 + 3, sw2 - 6, 46, 8, s, SHOP[s.s][1]); } }   // 2층 가게 간판
+  } else if (b.k === 'villa') {
+    if (b.rnd > 0.45) { g.fillStyle = 'rgba(30,34,40,.55)'; g.fillRect(4, 0, L8 - 8, 19); }
+    g.fillStyle = '#4a3f38'; g.fillRect(md - 6, 0, 12, 18); g.fillStyle = 'rgba(200,225,235,.42)'; g.fillRect(md - 4, 8, 8, 8); g.fillStyle = shade(b.sign, 0.85); g.fillRect(md - 9, 18, 18, 3); g.fillStyle = 'rgba(120,120,112,.7)'; g.fillRect(7, 0, 1, hm * 8); g.fillRect(7, 20, 6, 1);
+  } else if (b.k === 'apt') {
+    g.fillStyle = shade(b.sign, 0.9); g.globalAlpha = alpha * 0.5; g.fillRect(0, hm * 8 - 10, L8, 10); g.globalAlpha = alpha;
+    g.fillStyle = 'rgba(38,48,60,.82)'; g.fillRect(md - 11, 0, 22, 19); g.fillStyle = 'rgba(200,225,235,.4)'; g.fillRect(md - 9, 1, 8, 16); g.fillRect(md + 1, 1, 8, 16); g.fillStyle = shade(b.sign, 0.8); g.fillRect(md - 15, 19, 30, 4);
+  } else if (b.k === 'ind' || b.k === 'shed') {
+    g.fillStyle = '#7f868c'; g.fillRect(md - 18, 0, 36, 30); g.fillStyle = 'rgba(0,0,0,.16)'; for (let yy = 3; yy < 30; yy += 4) g.fillRect(md - 18, yy, 36, 1); g.fillStyle = '#3d6fb0'; g.fillRect(0, Math.max(34, hm * 8 - 8), L8, 3); g.fillStyle = '#4a4f55'; g.fillRect(md + 24, 0, 9, 17);
+  }
+  if (b.zc && hm > 5) barUp(b, w, L8, hm, lv);
+  else if (b.pod) {                                 // 저층부: 1층은 유리, 그 위는 띠창
+    const ph = Math.min(b.pod, Math.round(hm / 3)) * 24; g.fillStyle = shade(b.wall, 1.12); g.fillRect(0, 0, L8, ph); g.fillStyle = 'rgba(40,74,92,.88)'; g.fillRect(0, 1, L8, 19); for (let f = 1; f * 24 < ph; f++) g.fillRect(0, f * 24 + 7, L8, 12);
+    if (!lite) { g.fillStyle = 'rgba(150,215,225,.28)'; g.fillRect(0, 11, L8, 9); for (let f = 1; f * 24 < ph; f++) g.fillRect(0, f * 24 + 14, L8, 5); g.fillStyle = 'rgba(244,240,232,.8)'; for (let xx = 0; xx < L8; xx += 16) g.fillRect(xx, 1, 1, ph - 6); }
+    g.fillStyle = shade(b.wall, 0.78); g.fillRect(0, ph - 2, L8, 2);
+  } else if (b.st === 1) {                          // 역 아래층: 기둥 사이로 뚫린 고가 밑, 그 위에 대합실 유리와 파란 띠
+    g.fillStyle = 'rgba(28,34,42,.6)'; for (let xx = 8; xx + 32 < L8; xx += 44) g.fillRect(xx, 0, 32, 22); g.fillStyle = 'rgba(64,124,172,.88)'; g.fillRect(4, 28, L8 - 8, 16);
+    if (!lite) { g.fillStyle = 'rgba(160,212,236,.4)'; g.fillRect(4, 37, L8 - 8, 7); g.fillStyle = 'rgba(240,242,240,.75)'; for (let xx = 4; xx < L8 - 4; xx += 11) g.fillRect(xx, 28, 1, 16); }
+    g.fillStyle = '#1f4fa0'; g.fillRect(0, 46, L8, 4);
+  } else if (b.st === 2) {                          // 승강장: 유리벽에 붉은 철골 기둥
+    g.fillStyle = 'rgba(214,236,242,.5)'; g.fillRect(0, 5, L8, hm * 8 - 7); g.fillStyle = '#2f8fd0'; g.fillRect(0, 0, L8, 5); g.fillStyle = '#d5584a'; g.fillRect(0, hm * 8 - 3, L8, 3); for (let xx = 6; xx < L8; xx += lite ? 48 : 24) g.fillRect(xx, 5, 3, hm * 8 - 6);
+  } else if (b.pk === 'ubrick' && !lite && hr(b.i * 3 + (w.i >> 1), 5) < 0.42) {   // 담쟁이
+    const hb = b.i * 17 + (w.i >> 1) * 5, nb = 1 + (L8 / 90 | 0);
+    for (let q = 0; q < nb; q++) { const cx = (0.12 + hr(hb + q, 6) * 0.76) * L8, wd = 22 + hr(hb + q, 7) * 30, ht = hm * 8 * (0.35 + hr(hb + q, 8) * 0.5);
+      g.fillStyle = '#44703c'; g.fillRect(cx - wd / 2, 0, wd, ht * 0.7); g.fillRect(cx - wd * 0.3, ht * 0.7, wd * 0.6, ht * 0.3);
+      g.fillStyle = '#5a8c48'; for (let t = 0; t < 7; t++) g.fillRect(cx - wd / 2 + hr(hb + q * 9 + t, 9) * (wd - 6), hr(hb + q * 9 + t, 10) * ht * 0.82, 6, 5); } }
+  if (b.sg && L8 >= (b.sg.min || 60)) {              // 판 하나에 글자
+    const bw = Math.min(L8 - 6, b.sg.w || 999), x0 = md - bw / 2, y0 = b.sg.y, hh = b.sg.h;
+    g.fillStyle = shade(b.sg.col, 0.62); g.fillRect(x0 - 1, y0 - 1, bw + 2, hh + 2); g.fillStyle = b.sg.col; g.fillRect(x0, y0, bw, hh);
+    if (!lite) WT.push([x0, bw, y0, hh, b.sg.t, b.sg.col, 0, 0]);
+  }
+}
 function drawPrism(P, hz, walls, alpha, b) {
   g.globalAlpha = alpha;
   const detail = b && Z >= 6 && alpha > 0.6, lite = Z < 10;   // 멀리 볼 때(화면에 건물이 많을 때)는 벽의 잔무늬를 빼고 굵은 것만 그린다
@@ -465,61 +534,15 @@ function drawPrism(P, hz, walls, alpha, b) {
     g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.lineTo(bx, by - hz); g.lineTo(ax, ay - hz); g.closePath();
     g.fillStyle = w.col; g.fill();
     if (detail) {
-      const hm = hz / (HK * Z);
+      const hm = hz / (HK * Z), L8 = w.len * 8, lv = Z < 10 ? 0 : Z < 14 ? 1 : 2;
       g.setTransform((bx - ax) / w.len * D / 8, (by - ay) / w.len * D / 8, 0, -HK * Z * D / 8, ax * D + PAD, ay * D + PAD);
-      g.fillStyle = pats[b.pk || b.k] || pats.comm; g.fillRect(0, 0, w.len * 8, hm * 8);
-      const L8 = w.len * 8, md = L8 / 2;
-      if (b.closed) {                                   // 못 들어가는 상가: 셔터를 내리고 자물쇠를 건다
-        g.fillStyle = '#8d9297'; g.fillRect(0, 1, L8, 23); if (!lite) { g.fillStyle = 'rgba(0,0,0,.17)'; for (let yy = 3; yy < 24; yy += 3) g.fillRect(0, yy, L8, 1);
-        g.fillStyle = 'rgba(0,0,0,.28)'; for (let xx = 0; xx < L8; xx += 40) g.fillRect(xx, 1, 1, 23); g.fillStyle = '#d9b13b'; for (let xx = 18; xx < L8; xx += 40) g.fillRect(xx, 2, 4, 4); }
-        g.fillStyle = '#6f7479'; g.fillRect(0, 24, L8, 5);
-      } else if (b.fire && hm > 3) {                    // 소방서: 주황 차고 셔터가 줄지어 있고 그 위에 붉은 119 판
-        g.fillStyle = '#d9d6cf'; g.fillRect(0, 0, L8, 30); for (let xx = 6; xx + 30 <= L8 - 4; xx += 36) { g.fillStyle = '#e8892e'; g.fillRect(xx, 0, 30, 26); if (!lite) { g.fillStyle = 'rgba(120,60,10,.28)'; for (let yy = 4; yy < 26; yy += 5) g.fillRect(xx, yy, 30, 1); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(xx + 9, 15, 12, 5); } }
-      } else if ((b.k === 'comm' || b.shops) && hm > 3) { // 가게: 유리 전면, 문, 차양, 업종 색 간판 띠
-        const sh = b.shops ? bshops(b) : null;
-        g.fillStyle = 'rgba(38,48,60,.8)'; g.fillRect(0, 1, L8, 20); g.fillStyle = 'rgba(160,200,215,.33)'; g.fillRect(0, 11, L8, 9); if (!lite) { g.fillStyle = 'rgba(232,232,226,.75)'; for (let xx = 0; xx < L8; xx += 16) g.fillRect(xx, 1, 1, 20); }
-        const n1 = sh && sh.length ? Math.min(sh.length, 5) : 0, nseg = Math.max(1, Math.min(n1 || 99, Math.floor(L8 / 46) || 1)), sw = L8 / nseg, eu = (bx - ax) / L8, ev = (by - ay) / L8, wi = w.i >> 1;
-        const board = (xx, bw, y0, hh, s, col) => {            // 간판 한 장: 테두리 있는 판. 글자는 선명한 겹에서 벽 기울기대로 쓴다
-          if (lite) { g.fillStyle = col; g.fillRect(xx, y0 - 1, bw, hh + 2); return; }
-          g.fillStyle = shade(col, 0.62); g.fillRect(xx, y0 - 1, bw, hh + 2); g.fillStyle = col; g.fillRect(xx + 1, y0, bw - 2, hh); g.fillStyle = shade(col, 1.16); g.fillRect(xx + 1, y0 + hh - 1, bw - 2, 1);
-          if (s && s.n) { const f = (xx + bw / 2) / L8; SGQ.push({ ax, ay, ex: eu, ey: ev, x0: xx + 1, sw: bw - 2, y0, hh, t: s.n, col, bi: curB, wx: P[2 * w.i] + (P[2 * w.j] - P[2 * w.i]) * f, wy: P[2 * w.i + 1] + (P[2 * w.j + 1] - P[2 * w.i + 1]) * f, z: (y0 + hh / 2) / 8 }); }
-        };
-        for (let k = 0; k < nseg; k++) { const xx = k * sw, s = n1 ? sh[(k + wi) % n1] : null, col = s ? SHOP[s.s][1] : b.sign, dx = Math.round(xx + sw / 2 - 4.5);
-          board(xx + 1, sw - 2, 21, 11, s, col);
-          if (lite) { g.fillStyle = 'rgba(20,24,30,.85)'; g.fillRect(dx, 1, 9, 16); continue; }
-          g.fillStyle = 'rgba(20,24,30,.85)'; g.fillRect(dx, 1, 9, 16); g.fillStyle = 'rgba(200,225,235,.5)'; g.fillRect(dx + 1, 2, 7, 14); g.fillStyle = '#d9d6cf'; g.fillRect(dx + 4, 8, 1, 3); }
-        if (sh && sh.length > 5 && hm > 6.6 && !b.zc) { const up = sh.slice(5, 9), n2 = Math.max(1, Math.min(up.length, Math.floor(L8 / 40) || 1)), sw2 = L8 / n2; for (let k = 0; k < n2; k++) { const s = up[(k + wi) % up.length]; board(k * sw2 + 3, sw2 - 6, 46, 8, s, SHOP[s.s][1]); } }   // 2층 가게 간판
-      } else if (b.k === 'villa') {
-        if (b.rnd > 0.45) { g.fillStyle = 'rgba(30,34,40,.55)'; g.fillRect(4, 0, L8 - 8, 19); }
-        g.fillStyle = '#4a3f38'; g.fillRect(md - 6, 0, 12, 18); g.fillStyle = 'rgba(200,225,235,.42)'; g.fillRect(md - 4, 8, 8, 8); g.fillStyle = shade(b.sign, 0.85); g.fillRect(md - 9, 18, 18, 3); g.fillStyle = 'rgba(120,120,112,.7)'; g.fillRect(7, 0, 1, hm * 8); g.fillRect(7, 20, 6, 1);
-      } else if (b.k === 'apt') {
-        g.fillStyle = shade(b.sign, 0.9); g.globalAlpha = alpha * 0.5; g.fillRect(0, hm * 8 - 10, L8, 10); g.globalAlpha = alpha;
-        g.fillStyle = 'rgba(38,48,60,.82)'; g.fillRect(md - 11, 0, 22, 19); g.fillStyle = 'rgba(200,225,235,.4)'; g.fillRect(md - 9, 1, 8, 16); g.fillRect(md + 1, 1, 8, 16); g.fillStyle = shade(b.sign, 0.8); g.fillRect(md - 15, 19, 30, 4);
-      } else if (b.k === 'ind' || b.k === 'shed') {
-        g.fillStyle = '#7f868c'; g.fillRect(md - 18, 0, 36, 30); g.fillStyle = 'rgba(0,0,0,.16)'; for (let yy = 3; yy < 30; yy += 4) g.fillRect(md - 18, yy, 36, 1); g.fillStyle = '#3d6fb0'; g.fillRect(0, Math.max(34, hm * 8 - 8), L8, 3); g.fillStyle = '#4a4f55'; g.fillRect(md + 24, 0, 9, 17);
-      }
-      if (b.zc && hm > 5) barUp(b, w, P, L8, hm, ax, ay, bx, by, lite);
-      else if (b.pod) {                                 // 저층부: 1층은 유리, 그 위는 띠창
-        const ph = Math.min(b.pod, Math.round(hm / 3)) * 24; g.fillStyle = shade(b.wall, 1.12); g.fillRect(0, 0, L8, ph); g.fillStyle = 'rgba(40,74,92,.88)'; g.fillRect(0, 1, L8, 19); for (let f = 1; f * 24 < ph; f++) g.fillRect(0, f * 24 + 7, L8, 12);
-        if (!lite) { g.fillStyle = 'rgba(150,215,225,.28)'; g.fillRect(0, 11, L8, 9); for (let f = 1; f * 24 < ph; f++) g.fillRect(0, f * 24 + 14, L8, 5); g.fillStyle = 'rgba(244,240,232,.8)'; for (let xx = 0; xx < L8; xx += 16) g.fillRect(xx, 1, 1, ph - 6); }
-        g.fillStyle = shade(b.wall, 0.78); g.fillRect(0, ph - 2, L8, 2);
-      } else if (b.st === 1) {                          // 역 아래층: 기둥 사이로 뚫린 고가 밑, 그 위에 대합실 유리와 파란 띠
-        g.fillStyle = 'rgba(28,34,42,.6)'; for (let xx = 8; xx + 32 < L8; xx += 44) g.fillRect(xx, 0, 32, 22); g.fillStyle = 'rgba(64,124,172,.88)'; g.fillRect(4, 28, L8 - 8, 16);
-        if (!lite) { g.fillStyle = 'rgba(160,212,236,.4)'; g.fillRect(4, 37, L8 - 8, 7); g.fillStyle = 'rgba(240,242,240,.75)'; for (let xx = 4; xx < L8 - 4; xx += 11) g.fillRect(xx, 28, 1, 16); }
-        g.fillStyle = '#1f4fa0'; g.fillRect(0, 46, L8, 4);
-      } else if (b.st === 2) {                          // 승강장: 유리벽에 붉은 철골 기둥
-        g.fillStyle = 'rgba(214,236,242,.5)'; g.fillRect(0, 5, L8, hm * 8 - 7); g.fillStyle = '#2f8fd0'; g.fillRect(0, 0, L8, 5); g.fillStyle = '#d5584a'; g.fillRect(0, hm * 8 - 3, L8, 3); for (let xx = 6; xx < L8; xx += lite ? 48 : 24) g.fillRect(xx, 5, 3, hm * 8 - 6);
-      } else if (b.pk === 'ubrick' && !lite && hr(b.i * 3 + (w.i >> 1), 5) < 0.42) {   // 담쟁이
-        const hb = b.i * 17 + (w.i >> 1) * 5, nb = 1 + (L8 / 90 | 0);
-        for (let q = 0; q < nb; q++) { const cx = (0.12 + hr(hb + q, 6) * 0.76) * L8, wd = 22 + hr(hb + q, 7) * 30, ht = hm * 8 * (0.35 + hr(hb + q, 8) * 0.5);
-          g.fillStyle = '#44703c'; g.fillRect(cx - wd / 2, 0, wd, ht * 0.7); g.fillRect(cx - wd * 0.3, ht * 0.7, wd * 0.6, ht * 0.3);
-          g.fillStyle = '#5a8c48'; for (let t = 0; t < 7; t++) g.fillRect(cx - wd / 2 + hr(hb + q * 9 + t, 9) * (wd - 6), hr(hb + q * 9 + t, 10) * ht * 0.82, 6, 5); } }
-      if (b.sg && L8 >= (b.sg.min || 60)) {              // 판 하나에 글자
-        const bw = Math.min(L8 - 6, b.sg.w || 999), x0 = md - bw / 2, y0 = b.sg.y, hh = b.sg.h;
-        g.fillStyle = shade(b.sg.col, 0.62); g.fillRect(x0 - 1, y0 - 1, bw + 2, hh + 2); g.fillStyle = b.sg.col; g.fillRect(x0, y0, bw, hh);
-        if (!lite) { const f = 0.5, L = L8; SGQ.push({ ax, ay, ex: (bx - ax) / L, ey: (by - ay) / L, x0, sw: bw, y0, hh, t: b.sg.t, col: b.sg.col, bi: curB, wx: P[2 * w.i] + (P[2 * w.j] - P[2 * w.i]) * f, wy: P[2 * w.i + 1] + (P[2 * w.j + 1] - P[2 * w.i + 1]) * f, z: (y0 + hh / 2) / 8 + (b.zb || 0) }); }
-      }
+      const e = WCOFF ? null : wallGet(b, w, P, L8, hm, lv); let T;   // 벽 그림은 한 번 그려 둔 것을 붙인다. 이번 장에 그려 둘 틈이 없으면 예전처럼 바로 그린다
+      if (e) { g.transform(1 / e.q, 0, 0, -1 / e.q, 0, e.c.height / e.q); g.drawImage(e.c, 0, 0); T = e.t; }
+      else { WT.length = 0; wallArt(b, w, P, L8, hm, lv, alpha); T = WT; }
       screen();
+      if (T.length) { const eu = (bx - ax) / L8, ev = (by - ay) / L8, zk = HK * Z / 8;
+        for (const q of T) { if (q[7] && lv < 2) continue; const m = q[0] + q[1] / 2, cx = ax + eu * m, cy = ay + ev * m - (q[2] + q[3] / 2) * zk; if (cx < -60 || cx > W + 60 || cy < -30 || cy > H + 30) continue; const f = m / L8;
+          SGQ.push({ ax, ay, ex: eu, ey: ev, x0: q[0], sw: q[1], y0: q[2], hh: q[3], t: q[4], col: q[5], v: q[6], bi: curB, wx: P[2 * w.i] + (P[2 * w.j] - P[2 * w.i]) * f, wy: P[2 * w.i + 1] + (P[2 * w.j + 1] - P[2 * w.i + 1]) * f, z: (q[2] + q[3] / 2) / 8 + (b.zb || 0) }); } }
     }
     if (bare) continue;
     g.strokeStyle = 'rgba(20,24,30,.22)'; g.lineWidth = LW;
@@ -530,9 +553,9 @@ const SGQ = []; let curB = 0;
 /* 상가 윗층: 층마다 띠창을 두르고 창 밑에 그 층 가게 간판을 건다. 간판 글자는 그 층에 실제로 들어 있는 가게 이름(bten)이다 */
 const BARC = ['#d6382c', '#e55a96', '#2c6cb8', '#f0bf2c', '#1f9a68', '#f3f0e6', '#23272c', '#e6712a', '#7a4f8a', '#b8232c', '#2aa3b8', '#f08a9a'], BARK = BARC.map(c => shade(c, 0.62));
 const BGL = ['rgba(34,60,64,.84)', 'rgba(34,50,74,.84)', 'rgba(50,56,60,.82)', 'rgba(28,66,58,.82)'];
-function barUp(b, w, P, L8, hm, ax, ay, bx, by, lite) {
-  const nf = Math.round(hm / 3), wi = w.i >> 1, hb = b.i * 31 + wi * 7, eu = (bx - ax) / L8, ev = (by - ay) / L8;
-  const txt = (x0, sw, y0, hh, t, col, v) => { const m = x0 + sw / 2, cx = ax + eu * m, cy = ay + ev * m - (y0 + hh / 2) / 8 * HK * Z; if (cx < -50 || cx > W + 50 || cy < -30 || cy > H + 30) return; const f = m / L8; SGQ.push({ ax, ay, ex: eu, ey: ev, x0, sw, y0, hh, t, col, v, bi: curB, wx: P[2 * w.i] + (P[2 * w.j] - P[2 * w.i]) * f, wy: P[2 * w.i + 1] + (P[2 * w.j + 1] - P[2 * w.i + 1]) * f, z: (y0 + hh / 2) / 8 }); };
+function barUp(b, w, L8, hm, lv) {
+  const nf = Math.round(hm / 3), wi = w.i >> 1, hb = b.i * 31 + wi * 7, lite = lv === 0;
+  const txt = (x0, sw, y0, hh, t, col, v) => WT.push([x0, sw, y0, hh, t, col, v | 0, 1]);
   g.fillStyle = pats['cw' + ((hr(b.i, 3) * BGL.length) | 0)]; g.fillRect(2, 24, L8 - 4, (nf - 1) * 24);
   for (let f = 2; f < nf; f++) {                        // 2층 창 밑은 1층 간판 자리라 3층부터
     const y = f * 24;
@@ -540,7 +563,7 @@ function barUp(b, w, P, L8, hm, ax, ay, bx, by, lite) {
     for (let k = 0; k < ns; k++) {
       const hv = hr(hb + f * 5 + k, 21); if (hv < 0.2) continue;
       const ci = (hr(hb + f * 3 + k, 22) * BARC.length) | 0, col = BARC[ci], bw = sw * (0.7 + hv * 0.28) - 2, x0 = 2 + k * sw + (sw - bw) * hr(hb + k, 23 + f);
-      if (lite || Z < 14) { g.fillStyle = col; g.fillRect(x0, y, bw, 10); continue; }
+      if (lv < 2) { g.fillStyle = col; g.fillRect(x0, y, bw, 10); continue; }
       g.fillStyle = BARK[ci]; g.fillRect(x0, y, bw, 10); g.fillStyle = col; g.fillRect(x0 + 1, y + 1, bw - 2, 8);
       if (T.length) txt(x0 + 1, bw - 2, y + 1, 8, T[(k + wi + f) % T.length], col);
     }
@@ -548,7 +571,7 @@ function barUp(b, w, P, L8, hm, ax, ay, bx, by, lite) {
   if (L8 >= 70 && nf >= 4 && hr(hb, 31) < 0.8) {       // 벽에 붙은 세로 간판
     const ci = (hr(hb, 33) * BARC.length) | 0, col = BARC[ci], x0 = hr(hb, 32) < 0.5 ? 4 : L8 - 15, y0 = 36, hh = Math.min(nf, 5) * 24 - 4 - y0, T = bten(b, 2), t = T[0] || bten(b, 3)[0];
     g.fillStyle = shade(col, 0.62); g.fillRect(x0 - 1, y0 - 1, 13, hh + 2); g.fillStyle = col; g.fillRect(x0, y0, 11, hh);
-    if (!lite && t && Z >= 14) txt(x0, 11, y0, hh, t, col, 1);
+    if (lv === 2 && t) txt(x0, 11, y0, hh, t, col, 1);
   }
 }
 function signHidden(s) {                                // 간판 앞을 다른 건물이 가리는지: 그 건물을 높이별로 밀어 보며 겹치는지 본다
@@ -825,7 +848,7 @@ function occluder(e, list) {
 function draw(t) { if (S.scene === 'in' && IN.t) drawIn(); else drawWorld(t); }
 function drawWorld(t) {
   Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
-  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
+  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
   aimCam();
   screen(); g.fillStyle = '#d3d6cf'; g.fillRect(-4, -4, W + 8, H + 8); SGQ.length = 0;
   /* 보이는 범위(격자 좌표) */
@@ -2575,7 +2598,7 @@ function plShow() {                                     // 선명한 겹에: 주
 }
 function drawIn() {
   Z += (zoomTo - Z) * 0.3; if (Math.abs(zoomTo - Z) < 0.08) Z = zoomTo;
-  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
+  useSprites(Math.round(zoomTo * D)); SK = Z * D / sprZ; sprMs = 0; wcMs = 0; wcTick++;   // 그림은 도착할 배율 것을 쓰고, 넘어가는 몇 장 동안만 늘려 그린다
   aimCam();
   screen(); g.fillStyle = '#262a31'; g.fillRect(-4, -4, W + 8, H + 8);
   const w = IN.w, h = IN.h; computeVis();

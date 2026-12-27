@@ -16,11 +16,12 @@ let ROT = false;
 const PX = e => ROT ? e.clientY : e.clientX, PY = e => ROT ? window.innerWidth - e.clientX : e.clientY;   // 화면 좌표 → 판 좌표
 
 let VW0 = 0, VH0 = 0;
+const SAFE = document.createElement('div'); SAFE.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(SAFE);
 function resize() {
   VW0 = window.innerWidth; VH0 = window.innerHeight;
   UD = Math.min(3, window.devicePixelRatio || 1);
   ROT = window.innerHeight > window.innerWidth && (window.matchMedia('(pointer:coarse)').matches || /[?&]rot=1/.test(location.search)); const st = $('stage'); st.className = ROT ? 'rot' : '';   // 세로로 든 폰은 화면을 돌려 가로로
-  W = st.offsetWidth; H = st.offsetHeight; SL = 0;
+  W = st.offsetWidth; H = st.offsetHeight; { const cs = getComputedStyle(SAFE); SL = Math.min(80, parseFloat(ROT ? cs.paddingTop : cs.paddingLeft) || 0) || +(new URLSearchParams(location.search).get('il') || 0); st.style.setProperty('--il', SL + 'px'); }   // 돌려 그릴 때는 폰 위쪽(상단바)이 게임 화면 왼쪽이다
   cv.width = Math.ceil(W * D) + PAD * 2; cv.height = Math.ceil(H * D) + PAD * 2; g.imageSmoothingEnabled = false;
   cv.style.left = cv.style.top = -PAD / D + 'px'; cv.style.right = cv.style.bottom = 'auto'; cv.style.width = cv.width / D + 'px'; cv.style.height = cv.height / D + 'px';
   uc.width = Math.round(W * UD); uc.height = Math.round(H * UD);
@@ -2081,7 +2082,7 @@ const clamp100 = v => Math.max(0, Math.min(100, v));
 const runOk = () => S.fatigue >= 15 && !wearing('slippers');
 function needs(dm) {                                    // dm: 지나간 게임 시간(분)
   const run = pl.moving && (pl.run || keys.ShiftLeft) && runOk();
-  const fr = (run ? 4 + 5 * (wearing('trpants') ? 0.85 : 1) * (has('rider') ? 0.6 : 1) * (has('smoke') ? 1.5 : 1) : 4) * (has('dawn') ? 0.75 : 1) * (has('sleepy') ? 1.3 : 1);
+  const fr = (run ? 3 + 2.5 * (wearing('trpants') ? 0.85 : 1) * (has('rider') ? 0.6 : 1) * (has('smoke') ? 1.5 : 1) : 3) * (has('dawn') ? 0.75 : 1) * (has('sleepy') ? 1.3 : 1);
   S.hunger = clamp100(S.hunger - dm * 3 * (has('glutton') ? 1.3 : 1) / 60); S.thirst = clamp100(S.thirst - dm * 5 * (has('solo') ? 0.8 : 1) * (has('dry') ? 1.3 : 1) / 60); S.fatigue = clamp100(S.fatigue - dm * fr / 60);
   if (S.infHold > 0) S.infHold -= dm; else if (S.inf > 0) S.inf = Math.min(100, S.inf + dm * 2 / 60);   // 감염은 한 번 시작되면 스스로 자란다
   lowTips();
@@ -3313,7 +3314,7 @@ function driveTick(ix, iy, m, dt) {
     RS = -RS * 0.2;
   } else { v.x = nx; v.y = ny; }
   pl.x = v.x; pl.y = v.y; pl.dir = dir8(ca, sa);
-  if (Math.abs(step) > 0) { if (T.pedal) S.fatigue = Math.max(0, S.fatigue - Math.abs(step) * 0.006); else { const f0 = v.f; v.f = Math.max(0, v.f - Math.abs(step) / T.mpl); if (f0 > 0 && v.f <= 0) toast(T.elec ? '배터리가 다 됐다.' : '기름이 떨어졌다. 차가 선다.', 3400); } }
+  if (Math.abs(step) > 0) { if (T.pedal) S.fatigue = Math.max(0, S.fatigue - Math.abs(step) * 0.003); else { const f0 = v.f; v.f = Math.max(0, v.f - Math.abs(step) / T.mpl); if (f0 > 0 && v.f <= 0) toast(T.elec ? '배터리가 다 됐다.' : '기름이 떨어졌다. 차가 선다.', 3400); } }
   for (let i = wz.length - 1; i >= 0; i--) { const z = wz[i], d = Math.hypot(z.x - fx0, z.y - fy0); if (d > T.W / 2 + 0.6 || Math.abs(RS) < 2.5 || z.stun > 0.8) continue;
     if (T.open) { S.hp -= 5 + Math.abs(RS); hitT = 0.5; z.stun = 1.4; RS = 0; sfx('crash'); toast('감염자를 들이받고 넘어졌다.'); dismount(true); return; }
     z.hp -= Math.abs(RS) * 13; z.stun = 1.8; z.hb = 2; z.x += -sa * 1.1 * (i & 1 ? 1 : -1) + ca * sg * 0.8; z.y += ca * 1.1 * (i & 1 ? 1 : -1) + sa * sg * 0.8; v.hp -= 1 + Math.abs(RS) * 0.14; RS *= 0.7; sfx('bang');
@@ -3842,7 +3843,7 @@ function atkPress() {                                   // 공격 버튼: 노릴
   if (aim && aim.rw) return shoot(aim.z, aim.rw);
   if (aim) return attack(aim.z);
   if (e && RANGED[e]) { atkCd = 0.35; toast(S.inv.indexOf(RANGED[e][0]) < 0 ? iga(ITEMS[RANGED[e][0]].n) + ' 없다.' : '쏠 만한 게 안 보인다.', 1100); return; }
-  const wp = e && WEAP[e] ? e : null; atkCd = (wp ? WEAP[wp][1] : 0.7) * 0.7; swing(wp ? 'melee' : 'push', wp); sfx('swing'); noise(pl.x, pl.y, 2.5); S.fatigue = clamp100(S.fatigue - 0.3);
+  const wp = e && WEAP[e] ? e : null; atkCd = (wp ? WEAP[wp][1] : 0.7) * 0.7; swing(wp ? 'melee' : 'push', wp); sfx('swing'); noise(pl.x, pl.y, 2.5); S.fatigue = clamp100(S.fatigue - 0.1);
 }
 function attack(z) {                                    // 휘두르면 앞쪽에 몰려 있는 것들이 같이 맞는다: 긴 것과 맨손 밀치기는 셋까지, 짧은 것은 둘까지
   if (atkCd > 0) return; const e = eqOf(), wp = e && WEAP[e] ? e : null, dmg = Math.round((wp ? WEAP[wp][0] : 6 + (wearing('gloves') ? 3 : 0)) * (has('brawl') ? 1.15 : 1)); atkCd = wp ? WEAP[wp][1] : 0.7;
@@ -3856,7 +3857,7 @@ function attack(z) {                                    // 휘두르면 앞쪽�
     if (!t.mh) t.mh = Math.max(100, t.hp); t.hb = 3; t.wu = 0;                                        // 맞으면 덮치려던 동작이 끊긴다
     t.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); t.hp -= dmg; t.st = 'chase'; t.mem = 8; marks.push({ x: t.x, y: t.y, t0: performance.now(), txt: '-' + dmg });
   }
-  S.fatigue = clamp100(S.fatigue - (wp ? 1.6 : 0.8) - (hit.length - 1) * 0.4); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
+  S.fatigue = clamp100(S.fatigue - (wp ? 0.5 : 0.3) - (hit.length - 1) * 0.15); noise(pl.x, pl.y, wp ? 5.5 : 3.5, true);
   swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove');
   if (wp) wear(wp);
   for (const t of hit) zfin(t);

@@ -641,6 +641,7 @@ const CZ = { pants: hex('#3a3d42'), shoe: hex('#8f8a80'), jacket: hex('#5d6658')
 let PACK = [0.075, 0.2];
 const PACKV = { backpack: [0.11, 0.22], hikepack: [0.14, 0.27], carrier: [0.1, 0.2] };
 const WVIS = {
+  halligan: ['long', '#c8473c', '#3a3f46'], etool: ['short', '#5f4a35', '#4f5d3a'], taser: ['short', '#2b2f36', '#e2b93b'], railhammer: ['long', '#a8845a', '#5a6067'],
   katana: ['long', '#dfe6ea', '#dfe6ea'], chainsaw: ['short', '#e0662a', '#8d949b'], bokken: ['long', '#c79a5a'], sickle: ['short', '#a8845a', '#9aa0a6'], pickaxe: ['long', '#a8845a', '#70777e'], cleaver: ['short', '#cfd4d8', '#cfd4d8'], lumber: ['long', '#b8946a'], nailbat: ['long', '#c79a5a', '#70777e'], spear: ['long', '#9aa0a6', '#dfe6ea'], bow: ['gun', '#6b4a35'],
   bat: ['long', '#b4bbc2', '#b4bbc2'], pipe: ['long', '#9aa3ab'], crowbar: ['long', '#39424d', '#39424d'], shovel: ['long', '#a8845a', '#8d949b'], cue: ['long', '#c9a574'], golfclub: ['long', '#aab1b8', '#5b6169'], axe: ['long', '#a8845a', '#b5482f'], umbrella: ['long', '#2c3a5c'], guitar: ['long', '#7a5230', '#c9995c'], stand: ['long', '#d8d5cc', '#d8d5cc'],
   hammer: ['short', '#a8845a', '#70777e'], baton: ['short', '#2b2f36'], wrench: ['short', '#9aa3ab', '#9aa3ab'], pan: ['short', '#2b2f36', '#2b2f36'], knife: ['short', '#cfd4d8'], scissors: ['short', '#cfd4d8'], cutter: ['short', '#e0b93c'], driver: ['short', '#d0552f'], dumbbell: ['short', '#3a3f46', '#3a3f46'], ext: ['short', '#b5362b', '#b5362b'],
@@ -1128,6 +1129,13 @@ lumber|각목|무기|0.8|공사장에서 굴러다니던 것. 몇 번 치면 부
 nailbat|못 박은 배트|무기|1.0|배트에 못을 박았다. 보기만 해도 아프다.
 spear|대걸레 창|무기|0.9|대걸레 자루에 칼을 청테이프로 감았다. 한 발 멀리서 찌른다.
 profkey|진열장 열쇠|도구|0.02|꼬리표에 "E동 4층"이라고 적혀 있다.
+halligan|할리건 바|무기|2.2|소방관이 문 딸 때 쓰는 쇠지레. 상가 셔터를 금방 딴다. 맞아도 아프다.
+etool|야전삽|무기|1.1|예비군 연대 캐비닛에 있던 군용 삽. 날이 서 있고 잘 안 망가진다.
+taser|전기충격기|무기|0.3|맞으면 몇 초 굳는다. 스물다섯 번 쓰면 방전된다. 건전지를 넣으면 다시 찬다.
+railhammer|선로 점검 해머|무기|3.8|침목에 못 박던 긴 망치. 느리지만 뭐든 한 방이다.
+firekey|구조 장비함 열쇠|도구|0.02|꼬리표에 "차고 장비함"이라고 적혀 있다.
+whetstone|숫돌|도구|0.4|손에 든 날붙이를 갈아서 내구를 끝까지 채운다. 세 번 쓰면 닳아 없어진다.
+woodglue|목공풀|도구|0.3|손에 든 나무 무기의 금 간 데를 붙인다. 내구가 많이 돌아온다.
 pgen|이동식 발전기|도구|14.0|휘발유로 돈다. 내려놓고 켜면 둘레 25미터에 전기가 들어온다. 시끄럽다.
 powerbank|보조배터리|도구|0.25|폰을 두 번쯤 충전할 수 있다.
 cable|충전 케이블|도구|0.04|전기가 들어오는 곳에서 비상조명등을 다시 채운다.
@@ -1234,7 +1242,7 @@ mapbook|시흥시 안내 지도|책|0.1|주민센터에서 나눠 주던 접이�
 tirepump|자전거 펌프|도구|0.6|바람 빠진 자전거를 다시 탈 수 있게 한다.`.split('\n').forEach(l => { const a = l.split('|'); ITEMS[a[0]] = { id: a[0], n: a[1], c: a[2], w: +a[3], d: a[4] }; });
 
 /* 장소와 가구에 따라 나오는 물건이 다르다. [최소, 최대] 번 뽑고, 숫자는 뽑힐 비중 */
-const FIXED = { katana: ['katana'], bow: ['bow', 'arrow', 'arrow', 'arrow'], chainsaw: ['chainsaw', 'gloves'], gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel', 'jerry0', 'handpump', 'hose'] };
+const FIXED = { halligan: ['halligan', 'gloves'], etool: ['etool', 'helmet'], taser: ['taser', 'battery', 'battery'], railhammer: ['railhammer'], katana: ['katana'], bow: ['bow', 'arrow', 'arrow', 'arrow'], chainsaw: ['chainsaw', 'gloves'], gun: ['pistol', 'ammo38', 'ammo38', 'baton'], keybox: ['masterkey', 'elight', 'battery'], hoard: 'ramen ramen ramen cupramen cupramen rice rice tuna tuna ham gim snack snack choco water2 water2 cola'.split(' '), trainkey: ['trainkey'], jerry: ['diesel', 'jerry0', 'handpump', 'hose'] };
 const LOOT = {
   'car:trunk': [1, 4, 'water5:6 water2:3 umbrella:6 blanket:3 box:4 shopbag:4 snack:3 tape:2 golfclub:2 rope:2 flash:3 wipes:4 towel:3 jerry0:3 hose:2 carkit:3 sneakers:2 hikepack:1 cancoffee:3 mapbook:1 radio:1 bat:1'],
   'car:glove': [1, 3, 'wipes:6 mask:6 cancoffee:3 coins:5 cigar:3 lighter:4 pen:4 cable:5 powerbank:1 snack:3 sanitizer:4 flash:2 painkiller:2 mapbook:2 earbuds:1'],
@@ -1273,7 +1281,7 @@ const LOOT = {
   'admin:desk': [2, 4, 'pen:4 note:4 postit:3 tape:2 scissors:3 painkiller:3 band:3 coldmed:2 coffeemix:3 battery:3 cable:2 lighter:1 mask:4 sanitizer:3'],
   'admin:closet': [0, 2, 'note:5 pen:4 tape:3 box:3 battery:2'],
   'rest:counter': [1, 3, 'papercup:5 chopsticks:6 water5:4 gim:3 kimchi:3 wipes:3'],
-  'kitchen:counter': [2, 4, 'cleaver:2 knife:4 pan:4 rice:5 ramen:4 gim:3 gochu:3 kimchi:3 egg:3 tuna:3 ham:3 opener:2 lighter:2 butane:2 burner:2 papercup:2 chopsticks:3'],
+  'kitchen:counter': [2, 4, 'whetstone:2 cleaver:2 knife:4 pan:4 rice:5 ramen:4 gim:3 gochu:3 kimchi:3 egg:3 tuna:3 ham:3 opener:2 lighter:2 butane:2 burner:2 papercup:2 chopsticks:3'],
   'kitchen:fridge': [2, 5, 'kimchi:4 egg:4 chicken:4 mandu:4 milk:3 water2:4 cola:3 apple:2'],
   'recep:counter': [1, 3, 'water5:5 papercup:4 snack:4 bread:3 cancoffee:3 wipes:2'], 'recep:closet': [1, 3, 'elight:3 battery:4 tape:3 box:3 multitap:2 mask:3'],
   'vip:fridge': [2, 4, 'water5:5 beer:4 cola:3 ion:3 soju:1 jelly:2'], 'vip:closet': [0, 2, 'slippers:3 wipes:3 mirror:2 novel:2'],
@@ -1286,18 +1294,19 @@ const LOOT = {
   '*:showcase': [0, 2, 'bread:5 choco:3 jelly:3'], '*:pcdesk': [0, 2, 'earbuds:4 cable:4 cancoffee:3 cupramen:3 snack:3 powerbank:2 lighter:2'],
   '*:schooldesk': [0, 1, 'pen:5 note:5 scissors:2 snack:2 cutter:2 baseball:1'], '*:locker': [0, 2, 'hoodie:3 towel:3 sneakers:2 snack:3 water5:3 band:2 umbrella:2 bat:1 baseball:1'],
   '*:machine': [0, 2, 'wrench:4 hammer:3 pipe:3 tape:3 cutter:3'], '*:pallet': [0, 2, 'lumber:3 box:5 tape:4 water5:3 pipe:2 cupramen:2'], '*:rack': [1, 3, 'pgen:1 box:5 tape:4 pipe:3 battery:3 butane:2 multitap:2 water5:3'],
-  '*:bench': [1, 3, 'hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
+  '*:bench': [1, 3, 'whetstone:3 woodglue:3 hammer:4 wrench:4 nails:4 crowbar:2 cutter:4 tape:4 nailgun:1 pipe:2'], '*:hbed': [0, 1, 'band:4 mask:3'], '*:med': [1, 4, 'painkiller:5 coldmed:4 band:5 ointment:4 mask:5 sanitizer:4 vitamin:3'],
   '*:mirror': [0, 2, 'scissors:5 towel:4 wipes:3'], '*:pool': [0, 1, 'cue:5 coins:3 lighter:2 cigar:2'], '*:mail': [0, 1, 'note:3 pen:1'], '*:freezer': [0, 2, 'jelly:3 milk:2 water5:2'],
-  'hw:gond': [2, 4, 'sickle:3 pickaxe:2 lumber:4 candle:2 pgen:1 hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3 jerry0:5 hose:5 handpump:2 carkit:3 tirepump:3'], 'hw:rack': [1, 3, 'lumber:4 pickaxe:2 sickle:2 pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
+  'hw:gond': [2, 4, 'whetstone:4 woodglue:4 sickle:3 pickaxe:2 lumber:4 candle:2 pgen:1 hammer:5 nails:6 crowbar:3 pipe:4 wrench:4 tape:5 cutter:4 shovel:3 nailgun:2 battery:3 elight:3 jerry0:5 hose:5 handpump:2 carkit:3 tirepump:3'], 'hw:rack': [1, 3, 'whetstone:3 woodglue:3 lumber:4 pickaxe:2 sickle:2 pipe:5 shovel:4 crowbar:3 nails:4 butane:3 burner:2 box:3'], 'hw:bench': [2, 3, 'nailgun:4 nails:5 hammer:4 wrench:3'],
   'sport:gond': [1, 3, 'bokken:3 tirepump:4 helmet:3 bat:5 baseball:6 golfclub:2 hikepack:2 backpack:2 sneakers:4 towel:3 dumbbell:2 ion:3'], 'sport:showcase': [1, 2, 'baseball:5 bat:3'], 'sport:locker': [1, 2, 'bokken:2 bat:4 baseball:4 sneakers:3'],
-  'stat:gond': [1, 3, 'slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
+  'stat:gond': [1, 3, 'woodglue:4 slingshot:3 marble:5 pen:5 note:5 scissors:4 cutter:4 tape:4 battery:3 baseball:1'], 'stat:showcase': [1, 2, 'slingshot:4 marble:6'],
   'cvs:gond': [2, 5, 'candle:2 cupramen:8 ramen:5 snack:8 choco:6 ebar:4 bread:4 gim:3 tuna:4 ham:3 jelly:4 battery:3 lighter:2 mask:4 band:2 wipes:3'], 'cvs:register': [1, 3, 'lighter:4 cigar:4 coins:4 battery:3 mask:3 painkiller:2 coldmed:2'], 'cvs:freezer': [0, 2, 'jelly:3 milk:2'],
   'pharm:gond': [2, 4, 'painkiller:5 coldmed:5 band:5 mask:6 sanitizer:5 vitamin:4 ointment:3'], 'bakery:showcase': [2, 4, 'bread:8 choco:2 jelly:2'], 'cafe2:showcase': [1, 3, 'bread:5 choco:3 cancoffee:3'], 'cafe2:sink': [1, 2, 'coffeemix:5 milk:3 water5:3'],
-  'eat:sink': [1, 3, 'cleaver:3 knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
+  'eat:sink': [1, 3, 'whetstone:2 cleaver:3 knife:4 pan:3 rice:5 ramen:3 gim:3 tuna:2 butane:3 lighter:2'], 'eat:fridge': [1, 3, 'water5:5 cola:4 beer:3 ham:3 milk:2 kimbap:2'], 'bar:fridge': [2, 4, 'beer:8 cola:3 water5:3 ion:2'],
   'factory:machine': [0, 2, 'wrench:5 hammer:4 pipe:4 crowbar:2 tape:3'], 'labu:bench': [1, 3, 'wrench:4 hammer:3 nails:3 nailgun:1 cutter:4 tape:4 cable:3 battery:3'],
-  'daiso:gond': [2, 5, 'candle:5 firecracker:3 radio:2 tirepump:2 tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
+  'daiso:gond': [2, 5, 'whetstone:2 woodglue:3 candle:5 firecracker:3 radio:2 tirepump:2 tape:6 battery:6 cable:4 scissors:4 cutter:4 lighter:4 towel:3 ecobag:3 multitap:3 elight:4 hammer:2 marble:2 slingshot:1 box:3 wipes:4 mask:4 butane:2 note:2 pen:2'],
   'cosme:gond': [1, 4, 'mask:6 sanitizer:6 wipes:6 vitamin:4 band:4 towel:2 painkiller:1'], 'elec:showcase': [1, 3, 'powerbank:5 earbuds:4 cable:5 battery:5 multitap:3 elight:3'],
-  'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'pgen:2 candle:2 ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'pgen:2 wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
+  '*:hsafe': [1, 3, 'coins:6 battery:4 flash:2 painkiller:2 lighter:2 candle:2'],
+  'firest:locker': [1, 3, 'axe:4 elight:4 band:4 ext:3 towel:2 water5:3 mask:3'], 'firest:rack': [1, 3, 'pgen:2 candle:2 ext:5 axe:2 elight:3 battery:3 tape:3 pipe:2'], 'garage:rack': [1, 3, 'whetstone:3 pgen:2 wrench:5 pipe:3 crowbar:2 tape:4 battery:3 butane:2'],
   'ffood:fridge': [1, 3, 'cola:6 water5:3 ham:3 bread:4 milk:2'], 'cinema:showcase': [1, 3, 'snack:6 cola:4 choco:3 jelly:3'], 'hroom:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'], 'hotel:fridge': [1, 2, 'water5:5 beer:3 cola:3 cancoffee:3'],
   'soffice:desk': [1, 3, 'pen:4 note:4 coffeemix:4 elight:3 battery:3 mask:3 cancoffee:2'], 'mech:lshelf': [1, 3, 'lumber:2 wrench:5 tape:4 battery:4 elight:3 cable:3 box:2'],
   'mart:counter': [2, 4, 'ramen:8 cupramen:6 rice:6 tuna:6 ham:5 gim:5 snack:6 choco:4 bread:3 jelly:3 wipes:3 coffeemix:3'], 'mart:fridge': [2, 5, 'water5:8 water2:5 ion:5 cola:5 milk:3 beer:4 cancoffee:4'], 'mart:lshelf': [2, 4, 'butane:5 burner:3 battery:5 lighter:4 tape:4 towel:3 ecobag:3 multitap:2 scissors:2 box:3'],
@@ -1382,7 +1391,7 @@ function lootOf(o) {
     }
   }
   L = L.flatMap(id => BUNDLE[id] ? Array(BUNDLE[id]).fill(id) : [id]);   // 탄은 한 묶음씩
-  if (o.extra) L.push(...o.extra); if (o.fix === 'katana') S.fl.lg1 = 1; else if (o.fix === 'bow') S.fl.lg2 = 1; else if (o.fix === 'chainsaw') S.fl.lg3 = 1;
+  if (o.extra) L.push(...o.extra); { const g = { katana: 'lg1', bow: 'lg2', chainsaw: 'lg3', halligan: 'lg4', etool: 'lg5', taser: 'lg6', railhammer: 'lg7' }[o.fix]; if (g) S.fl[g] = 1; }
   if (o.note) L.push('n:' + o.note);                    // 이 자리에 놓인 기록
   return S.conts[o.id] = L;
 }
@@ -1511,7 +1520,7 @@ const ROOMS = {
   pc: ['PC방', '#4a4f5c', 4, 'pcdesk@0,0 pcdesk@1,0 pcdesk@2,0 pcdesk@3,0 pcdesk@4,0 pcdesk@5,0 pcdesk@0,2 pcdesk@2,2 pcdesk@3,2 pcdesk@4,2 pcdesk@5,2 register@7,3 fridge@8,0 vend@8,2 gond@7,0'],
   kara2: ['노래방', '#5a4a5c', 4, 'tv@1,0 sofa@0,2 sofa@0,3 sofa@3,2 table@2,2 ?vend@3,4'],
   hair: ['미용실', '#d6cfc4', 2, 'mirror@0,0 mirror@1,0 mirror@2,0 barber@0,2 barber@2,2 sink@3,0 sofa@3,3 register@3,4'],
-  hw: ['철물점', '#a8a59c', 3, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@0,2 gond@3,2 gond@4,2 bench@5,0 rack@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
+  hw: ['철물점', '#a8a59c', 3, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@0,2 gond@3,2 gond@4,2 bench@5,0 vise@6,0 rack@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
   sport: ['스포츠용품점', '#c4c9c2', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@4,0 showcase@6,0 locker@8,0 locker@8,1 gond@0,2 gond@3,2 gond@4,2 register@6,3 ?plant@8,4'],
   stat: ['문구점', '#d4cdb8', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@0,2 gond@3,2 gond@4,2 showcase@5,0 books@7,0 books@8,0 register@6,3 ?freezer@8,3'],
   phone: ['휴대폰 매장', '#d9dcd6', 2, 'showcase@0,0 showcase@1,0 showcase@2,0 register@3,2 sofa@0,3 ?plant@3,0'],
@@ -1523,7 +1532,7 @@ const ROOMS = {
   class: ['교실', '#c9b592', 1, 'locker@0,0 board@3,0 board@4,0 board@5,0 desk@7,0 sdsk@0,1 sdsk@2,1 sdsk@4,1 sdsk@6,1 sdsk@8,1 sdsk@0,2 sdsk@2,2 sdsk@4,2 sdsk@6,2 sdsk@8,2 sdsk@0,3 sdsk@2,3 sdsk@4,3 sdsk@6,3 sdsk@8,3'],
   lecture: ['강의실', '#bfb7a2', 2, 'board@3,0 board@4,0 board@5,0 desk@7,0 sdsk@0,1 sdsk@2,1 sdsk@4,1 sdsk@6,1 sdsk@8,1 sdsk@0,2 sdsk@2,2 sdsk@4,2 sdsk@6,2 sdsk@8,2 sdsk@0,3 sdsk@2,3 sdsk@4,3 sdsk@6,3 sdsk@8,3'],
   teach: ['교무실', '#c2bca8', 2, 'desk@0,0 desk@1,0 desk@3,0 desk@4,0 desk@6,0 desk@7,0 desk@0,2 desk@3,2 desk@4,2 books@8,0 books@8,2 water@8,4 sofa@6,3'],
-  labu: ['실습실', '#a9aca6', 3, 'bench@0,0 bench@1,0 bench@3,0 bench@4,0 machine@6,0 machine@8,0 bench@0,2 bench@3,2 bench@4,2 locker@8,2 locker@8,3 rack@6,3'],
+  labu: ['실습실', '#a9aca6', 3, 'bench@0,0 bench@1,0 vise@2,0 bench@3,0 bench@4,0 machine@6,0 machine@8,0 bench@0,2 bench@3,2 bench@4,2 locker@8,2 locker@8,3 rack@6,3'],
   cafeteria: ['식당', '#cfc9bb', 2, 'dtable@0,0 dtable@1,0 dtable@3,0 dtable@4,0 dtable@0,2 dtable@3,2 dtable@4,2 sink@8,0 stove@7,0 fridge@8,2 fridge@8,3 register@6,3 water@5,0'],
   factory: ['작업장', '#9a9d98', 3, 'machine@0,0 machine@2,0 machine@4,0 machine@6,0 machine@8,0 machine@10,0 bench@12,0 bench@13,0 machine@0,2 machine@3,2 machine@6,2 machine@9,2 pallet@12,2 pallet@13,2 pallet@13,4 locker@0,4'],
   ware: ['창고', '#a3a099', 3, 'rack@0,0 rack@1,0 rack@2,0 rack@3,0 rack@5,0 rack@6,0 rack@7,0 rack@8,0 pallet@0,2 pallet@3,2 pallet@4,2 pallet@6,2 pallet@8,2 pallet@8,4 ?bench@0,4'],
@@ -1533,14 +1542,14 @@ const ROOMS = {
   bill: ['당구장', '#4f6b5a', 4, 'pool@1,1 pool@2,1 pool@5,1 pool@6,1 register@8,3 fridge@8,0 sofa@0,3 sofa@4,3'],
   ffood: ['패스트푸드점', '#d8cfc0', 2, 'fcounter@5,0 fcounter@6,0 fcounter@7,0 stove@8,0 fridge@8,2 dtable@0,0 chair@1,0 dtable@0,2 chair@1,2 dtable@3,1 chair@4,1 dtable@3,3 chair@4,3 trash@6,4 ?kiosk@5,3'],
   cinema: ['영화관', '#3b3440', 4, 'register@0,1 register@1,1 popcorn@3,0 popcorn@4,0 fridge@5,0 sofa@0,3 vend@6,0 cscreen@9,0 cscreen@10,0 cscreen@11,0 cscreen@12,0 cseat@9,2 cseat@10,2 cseat@11,2 cseat@12,2 cseat@9,3 cseat@10,3 cseat@11,3 cseat@12,3 cseat@9,4 cseat@10,4 cseat@11,4 cseat@12,4'],
-  hotel: ['프런트', '#b89a78', 4, 'register@2,1 plant@0,0 sofa@0,2 sofa@0,3 vend@3,0 bedh@5,0 bedf@5,1 tv@6,0 bedh@8,0 bedf@8,1 closet@8,3 fridge@8,4 ?table@6,3'],
+  hotel: ['프런트', '#b89a78', 4, 'register@2,1 plant@0,0 hsafe@1,0 sofa@0,2 sofa@0,3 vend@3,0 bedh@5,0 bedf@5,1 tv@6,0 bedh@8,0 bedf@8,1 closet@8,3 fridge@8,4 ?table@6,3'],
   hroom: ['객실', '#b89a78', 4, 'bedh@0,0 bedf@0,1 tv@2,0 fridge@3,0 closet@3,2 sofa@3,3 ?table@0,3'],
-  garage: ['정비소', '#9a9d98', 3, 'tires@0,0 tires@1,0 tires@0,2 lift@3,1 lift@4,1 toolbox@6,0 bench@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
+  garage: ['정비소', '#9a9d98', 3, 'tires@0,0 tires@1,0 tires@0,2 lift@3,1 lift@4,1 vise@5,0 toolbox@6,0 bench@7,0 rack@8,0 rack@8,2 register@6,3 pallet@8,4'],
   daiso: ['생활용품점', '#e4e1d8', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 gond@5,0 gond@6,0 gond@7,0 gond@8,0 gond@10,0 gond@11,0 gond@12,0 gond@13,0 gond@0,2 gond@3,2 gond@4,2 gond@6,2 gond@7,2 gond@9,2 gond@10,2 gond@12,2 gond@13,2 register@3,4 register@4,4'],
   cosme: ['화장품 가게', '#e9e2da', 2, 'gond@0,0 gond@1,0 gond@2,0 gond@3,0 showcase@5,0 showcase@6,0 medcab@8,0 gond@0,2 gond@3,2 gond@4,2 register@7,3 ?plant@8,4'],
   elec: ['가전 매장', '#d9dcd6', 2, 'tv@0,0 tv@1,0 tv@2,0 fridge@4,0 fridge@5,0 washer@6,0 washer@7,0 showcase@0,2 showcase@3,2 pcdesk@4,2 register@7,3'],
   library: ['자료실', '#b89a78', 1, 'books@0,0 books@1,0 books@2,0 books@3,0 books@5,0 books@6,0 books@7,0 books@8,0 books@0,2 books@3,2 books@4,2 dtable@6,2 chair@7,2 dtable@6,3 register@8,3'],
-  firest: ['차고와 장비실', '#9a9d98', 3, 'locker@0,0 locker@1,0 locker@2,0 locker@3,0 rack@5,0 rack@6,0 bench@8,0 fire@9,0 fire@10,0 locker@12,0 locker@13,0 pallet@13,3 sofa@0,3 table@3,2'],
+  firest: ['차고와 장비실', '#9a9d98', 3, 'locker@0,0 locker@1,0 locker@2,0 locker@3,0 rack@5,0 rack@6,0 resq@7,0 bench@8,0 fire@9,0 fire@10,0 locker@12,0 locker@13,0 pallet@13,3 sofa@0,3 table@3,2'],
   ward: ['병실', '#d7dbd8', 2, 'hbed@0,0 hbed@2,0 hbed@0,2 medcab@3,0 chair@3,2 ?tv@3,4'],
   armory: ['무기고', '#8f9499', 3, 'gunsafe@0,0 locker@2,0 locker@3,0 bench@3,2'],
 };
@@ -1572,6 +1581,9 @@ Object.assign(FUR, {
   mailbox: { n: '우편함', h: 1.5, cont: 'mail', label: '우편함', parts: [[.02, .05, .98, .3, .5, 1.0, '#9aa3a8'], [.02, .05, .98, .32, .95, .04, '#6f777d']] },
   plant: { n: '화분', h: 1.2, parts: [[.3, .3, .7, .7, 0, .35, '#a8684a'], [.18, .18, .82, .82, .35, .8, '#4f7f52']] },
   freezer: { n: '냉동고', h: .9, cont: 'freezer', label: '냉동고', parts: [[.02, .1, .98, .9, 0, .8, '#e8ecee'], [.06, .14, .94, .86, .8, .06, '#9fc4dc']] },
+  resq: { n: '구조 장비함', h: 1.6, cont: 'closet', label: '구조 장비함', fix: 'halligan', lock: 'firekey', lockMsg: '구조 장비함이 잠겨 있다. 열쇠는 상황실 책상에 있을 것 같다.', parts: [[.05, .08, .95, .55, 0, 1.6, '#b5332a'], [.42, .53, .58, .57, .8, .15, '#e2b93b']] },
+  hsafe: { n: '프런트 금고', h: .8, cont: 'hsafe', label: '프런트 금고', lock: 'pry', lockMsg: '금고가 잠겨 있다. 빠루나 도끼 같은 걸로 젖히면 열릴 것 같다.', parts: [[.15, .15, .85, .7, 0, .8, '#3a3f46'], [.45, .68, .55, .72, .3, .2, '#c9b13b']] },
+  vise: { n: '바이스 작업대', h: 1.0, act: '작업대에서 무기 손보기', k2: 'fix', parts: [[.02, .08, .98, .8, 0, .85, '#5a6067'], [.35, .25, .65, .55, .85, .25, '#3f7fb0'], [.3, .35, .7, .45, 1.0, .06, '#9aa0a6']] },
   gunsafe: { n: '총기 보관함', h: 1.7, cont: 'closet', label: '총기 보관함', fix: 'gun', parts: [[.05, .08, .95, .55, 0, 1.7, '#3f4a45'], [.4, .53, .6, .57, .8, .2, '#c9b13b']] },
 });
 Object.assign(FUR, {
@@ -1763,13 +1775,19 @@ function styleReal() {
   for (const b of M.blds) if (b.k2 === 'fire') { b.fire = 1; b.wall = '#e9e7e1'; b.roof = '#a9aeb2'; b.walls = mkWalls(b.p, b.wall); b.sg = { t: '119 ' + (b.n || '소방서'), col: '#c8362b', y: 31, h: 11, w: 150, min: 90 }; }   // 사진: 흰 타일 건물에 주황 차고 문, 붉은 119 간판
   const bi = (n, fl) => { const i = M.blds.findIndex(q => q.n === n); return i >= 0 ? 'b' + i + '_' + fl : 'none'; };   // 소문 쪽지와 그 쪽지가 가리키는 곳
   Object.assign(NOTES, {
-    rk0: ['생존 팁 (에타 캡처)', '자유게시판에 올라온 것들 모음\n· 배트에 못 박으려면 망치가 있어야 됨. 못을 누르면 됨\n· 대걸레 + 칼 + 청테이프 = 창. 청테이프를 누르면 됨\n· 계산기 뜯으면 건전지 나옴\n· 토익책은 불쏘시개로 좋음. 라이터 필요\n· 공업수학 책 읽으면 안 졸려도 잠 옴. 진짜임\n· 응급처치 교재 한 번 읽어 두면 약이 더 잘 들음\n· 자판기는 전기만 들어오면 동전으로 됨\n· 담요 있으면 침대 없어도 잠\n· 무기 다 닳아 가면 박스테이프나 청테이프 감으면 좀 더 씀\n· 락스 뿌리면 쫓아오던 애들이 냄새 때문에 놓침. 세제 쏟으면 미끄러짐\n· 포스트잇 붙이면 폰 지도에 표시됨', 9, 'study', 'books', 0],
+    rk0: ['생존 팁 (에타 캡처)', '자유게시판에 올라온 것들 모음\n· 배트에 못 박으려면 망치가 있어야 됨. 못을 누르면 됨\n· 대걸레 + 칼 + 청테이프 = 창. 청테이프를 누르면 됨\n· 계산기 뜯으면 건전지 나옴\n· 토익책은 불쏘시개로 좋음. 라이터 필요\n· 공업수학 책 읽으면 안 졸려도 잠 옴. 진짜임\n· 응급처치 교재 한 번 읽어 두면 약이 더 잘 들음\n· 자판기는 전기만 들어오면 동전으로 됨\n· 담요 있으면 침대 없어도 잠\n· 무기 다 닳아 가면 박스테이프나 청테이프 감으면 좀 더 씀\n· 락스 뿌리면 쫓아오던 애들이 냄새 때문에 놓침. 세제 쏟으면 미끄러짐\n· 포스트잇 붙이면 폰 지도에 표시됨\n· 날붙이는 숫돌로 갈면 내구 끝까지 참. 숫돌 하나로 세 번\n· 나무 무기는 목공풀\n· 철물점, 카센터, 실습실에 있는 바이스 작업대에서는 뭐든 끝까지 손봄. 30분 걸림\n· 엔진톱은 휘발유 말통, 전기충격기는 건전지', 9, 'study', 'books', 0],
     rk1: ['독서실 책상 낙서', 'E동 4층 끝 방 교수님 별명이 사무라이인 거 앎?\n일본에서 박사 하고 왔는데 연구실 진열장에 진짜 칼 있음. 면담 갔다가 봄. 모형 아니고 날 서 있음.\n ㄴ 그거 허가 받은 거라던데\n ㄴ 진열장 열쇠는 E동 1층 조교 책상에 있음. 청소할 때 봄\n ㄴ 이 시국에 그게 왜 궁금한데\n ㄴ 이 시국이니까 궁금하지', 9, 'study', 'sdesk', 1],
     rk2: ['양궁 동아리 모집 공고', "양궁 동아리 '과녁' 신입 모집\n장비는 체육관 2층 장비실 캐비닛에 있습니다. 대회용 컴파운드 보우 2대, 화살 넉넉함.\n캐비닛 번호는 학생회관 3층 동아리방 책상에 적어 둡니다. 제발 좀 외우세요.", 8, 'study', 'sdesk', 0],
     rk2b: ['동아리방 메모', '캐비닛 0312\n(개강일. 또 까먹으면 회비 두 배)\n\n3/2 연습 취소. 체육관 문 닫는다고 함.', bi('학생회관', 3), 'club', 'desk', 0],
     rk3: ['시설관리 인수인계', '조경 반장님 전달 사항\n작년 태풍 때 산 엔진톱은 종합교육관 1층 시설관리실 공구 선반에 둠.\n기름은 조금 들어 있음. 소리가 커서 수업 시간엔 쓰지 말 것.\n체인 날 조심.', 1, 'office', 'desk', 1],
   });
-  Object.assign(NKIND, { rk0: 'screen', rk1: 'memo', rk2: 'notice', rk2b: 'memo', rk3: 'ledger' });
+  Object.assign(NOTES, {
+    rk4: ['창업동아리 책상 메모', '소방 동아리 형이 그러는데 소방서 차고 구조 장비함에 문 따는 쇠지레가 있대. 할리건이라고 부름.\n상가 셔터 자물쇠가 그걸로는 몇 초면 딴다고 함. 빠루보다 빠름.\n장비함은 잠겨 있고 열쇠는 1층 상황실 책상.\n정왕동 시흥소방서. 지도에 나옴.', 3, 'startup', 'desk', 0],
+    rk5: ['복학생 낙서', '대학본부 1층 예비군 연대 캐비닛에 야전삽 있음. 작년 훈련 끝나고 내가 닦아서 넣음.\n군용이라 날 서 있고 웬만해선 안 망가짐.\n ㄴ 캐비닛 잠겨 있잖아\n ㄴ 빠루로 젖히면 됨. 이제 누가 뭐라 함', 7, 'study', 'sdesk', 1],
+    rk6: ['계산대 밑 쪽지', '엘리시움 야간 알바한테 받은 거.\n프런트 금고 번호 0421. 사장님이 진상 손님 대비용으로 넣어 둔 전기충격기 있음. 건전지 넣는 거.\n급하면 꺼내 쓰라고 했음.', 'cv', 'cvs', 'gond', 0],
+    rk7: ['철도 동아리 메모', '정왕역 기계실 장비함에 선로 점검 해머 있음. 견학 때 봄.\n자루가 길어서 두 손으로 휘두름. 침목 못 박던 거라 무겁고 느린데 맞으면 끝.\n기계실은 대합실 안쪽.', 2, 'study', 'sdesk', 1],
+  });
+  Object.assign(NKIND, { rk4: 'memo', rk5: 'memo', rk6: 'memo', rk7: 'memo', rk0: 'screen', rk1: 'memo', rk2: 'notice', rk2b: 'memo', rk3: 'ledger' });
   const SAL = '#cf9a84', SAL2 = '#d3a28c', PH = '#b06a54', RF = '#b8b0a6', GLG = '#4f9f8c', GLB = '#3f74b4';
   const tip = TIP;                                      // TIP: 북쪽 17층·남쪽 15층 두 동과 그 사이 낮은 유리 건물, 아래 다섯 층은 띠창
   if (tip) { tip.vol = [
@@ -1814,8 +1832,8 @@ function bten(b, fl) {                                  // 그 층에 들어 있
   if (fl > 1 && L.length < 3) { const U = b.z49 ? U49 : U0; for (let j = 0; j < 4; j++) { const s = U[(hr(b.i * 7 + fl, 60 + j) * U.length) | 0], n = ROOMS[SHOP[s][0]] ? ROOMS[SHOP[s][0]][0] : RNAME[SHOP[s][0]]; if (n && L.indexOf(n) < 0) L.push(n); } }
   return c[fl] = L;
 }
-const USP = { '공학관E동:4': ['prof', 2, '교수 연구실'], '체육관:2': ['gear', 2, '양궁부 장비실'], '학생회관:3': ['club', 2, '동아리방'], '종합교육관:1': ['facil', 2, '시설관리실'] };   // 건물 이름:층 → 그 층에 꼭 들어가는 방
-Object.assign(RNAME, { prof: '교수 연구실', gear: '양궁부 장비실', club: '동아리방', facil: '시설관리실' }); Object.assign(FLOORC, { prof: '#b9a98c', gear: '#b8bcc2', club: '#c8bfae', facil: '#a3a8aa' }); Object.assign(FLOORP, { prof: 1, gear: 3, club: 4, facil: 3 });
+const USP = { '공학관E동:4': ['prof', 2, '교수 연구실'], '체육관:2': ['gear', 2, '양궁부 장비실'], '학생회관:3': ['club', 2, '동아리방'], '종합교육관:1': ['facil', 2, '시설관리실'], '대학본부:1': ['rotc', 2, '예비군 연대'] };   // 건물 이름:층 → 그 층에 꼭 들어가는 방
+Object.assign(RNAME, { rotc: '예비군 연대', prof: '교수 연구실', gear: '양궁부 장비실', club: '동아리방', facil: '시설관리실' }); Object.assign(FLOORC, { rotc: '#a9ab9a', prof: '#b9a98c', gear: '#b8bcc2', club: '#c8bfae', facil: '#a3a8aa' }); Object.assign(FLOORP, { rotc: 3, prof: 1, gear: 3, club: 4, facil: 3 });
 function bshops(b) {                                    // 1층 가게: 지도에 찍힌 업종이 먼저, 모자라면 건물 번호로 정한다
   if (b._s) return b._s; const seen = {}, L = [];
   for (const s of b.shops || []) { const key = s.n ? s.s + s.n : s.s; if (!seen[key]) { seen[key] = seen[s.s] = 1; L.push(s); } }
@@ -1931,7 +1949,7 @@ function buildFloor() {
     else if (type === 'hall') { P('exit', 6, 0); P('exit', 7, 0); for (const c of [9, 10, 12, 13]) P('prop', c, 3, { v: 'gate', h: 1.0, c: '#8c9499', n: '개찰구' }); P('vend', 15, 0, { n: '승차권 발매기', act: '승차권 발매기 살펴보기', k2: 'atm' }); P('vend', 16, 0, { n: '승차권 발매기', act: '승차권 발매기 살펴보기', k2: 'atm' }); P('sofa', 2, 1, { n: '의자' }); P('sofa', 3, 1, { n: '의자' }); P('trash', 18, 2); }
     else if (type === 'plat') { for (let c = 2; c <= 20; c++) P('prop', c, 0, c === 11 ? { v: 'train', h: 2.3, c: '#d9dde0', n: '열차', act: '열차 출발시키기', k2: 'train' } : { v: 'train', h: 2.3, c: '#d9dde0', n: '열차' }); P('prop', 22, 0, { v: 'junk', h: 0.9, c: '#6b5a4a', n: '선로를 막은 손수레', act: '선로 치우기', k2: 'track' }); P('prop', 23, 0, { v: 'junk', h: 0.7, c: '#6b5a4a', n: '선로를 막은 손수레' }); P('sofa', 5, 3, { n: '의자' }); P('sofa', 6, 3, { n: '의자' }); P('vend', 16, 3); }
     else if (type === 'soffice') { P('desk', 0, 0, { label: '역무실 책상' }); P('desk', 1, 0, { label: '역무실 책상' }); P('closet', 3, 0, { fix: 'trainkey', label: '열쇠함' }); P('sofa', 0, 3); }
-    else if (type === 'mech') { P('prop', 1, 0, { v: 'gen', h: 1.2, c: '#5f6b4f', n: '비상발전기', act: '비상발전기에 경유 넣기', k2: 'gen' }); P('lshelf', 3, 0, { label: '공구 선반' }); P('lshelf', 3, 1, { label: '공구 선반' }); }
+    else if (type === 'mech') { P('prop', 1, 0, { v: 'gen', h: 1.2, c: '#5f6b4f', n: '비상발전기', act: '비상발전기에 경유 넣기', k2: 'gen' }); P('lshelf', 3, 0, { label: '공구 선반' }); P('lshelf', 3, 1, { label: '공구 선반' }); P('closet', 0, 3, { fix: 'railhammer', label: '선로 장비함' }); }
     else if (type === 'mart') { for (const r of [0, 1, 2, 3]) P('fridge', 0, r, { label: '냉장 진열대' }); for (const r of [1, 3]) for (const c of [2, 3, 4, 6, 7, 8, 9, 11, 12]) P('counter', c, r, { label: '진열대' }); P('counter', 13, 0, { label: '계산대' }); P('lshelf', 5, 0, { label: '생활용품 선반' }); P('lshelf', 10, 0, { label: '생활용품 선반' }); }   // 문 앞줄(4)은 비워 둔다
     else if (type === 'pharm') { for (const c of [0, 1, 2, 3]) P('closet', c, 0, { label: '약품장' }); P('counter', 6, 2, { label: '접수대' }); P('counter', 7, 2, { label: '접수대' }); P('sofa', 2, 3, { n: '대기 의자' }); }
     else if (type === 'gasr') { P('counter', 0, 0, { label: '계산대' }); P('counter', 1, 0, { label: '진열대' }); P('closet', 3, 0, { fix: 'jerry', label: '말통 보관함' }); P('lshelf', 8, 0, { label: '정비 선반' }); P('lshelf', 8, 1, { label: '정비 선반' }); P('fridge', 5, 0, { label: '음료 냉장고' }); }
@@ -1939,10 +1957,11 @@ function buildFloor() {
     else if (type === 'laundry') { for (let c = 0; c < 4; c++) P('washer', c, 0); P('lshelf', 3, 2); P('lshelf', 3, 3); }
     else if (type === 'lounge') { P('counter', 0, 0); P('counter', 1, 0); P('fridge', 2, 0, { label: '공용 냉장고' }); P('water', 3, 0); P('vend', 0, 2); P('table', 2, 3); P('table', 3, 3); if (xb - xa > 4) { P('sofa', 6, 0); P('sofa', 7, 0); P('sofa', 8, 0); P('table', 6, 2); P('table', 7, 2); } }
     else if (type === 'study') { for (let c = 0; c <= xb - xa; c++) if (c % 5 !== 4) P('books', c, 0); P('sdesk', 0, 2); P('sdesk', 0, 3); P('sdesk', 3, 2); P('sdesk', 3, 3); if (xb - xa > 4) { P('sdesk', 6, 2); P('sdesk', 6, 3); P('sdesk', 8, 2); P('sdesk', 8, 3); } }
+    else if (type === 'rotc') { P('desk', 0, 0, { label: '행정병 책상' }); P('closet', 2, 0, { fix: 'etool', label: '예비군 장비 캐비닛', lock: 'pry', lockMsg: '철제 캐비닛에 자물쇠가 걸려 있다. 빠루나 도끼로 젖히면 열린다.' }); P('closet', 3, 0, { label: '피복 캐비닛' }); P('lshelf', 5, 0, { label: '서류 선반' }); P('sofa', 0, 3); }
     else if (type === 'prof') { P('desk', 0, 0, { label: '교수 책상' }); P('books', 2, 0); P('books', 3, 0); P('showcase', 5, 0, { fix: 'katana', label: '유리 진열장', lock: 'profkey', brk: 1, lockMsg: '유리 진열장이 잠겨 있다. 안에 칼이 보인다. 열쇠로 열거나, 뭘 들고 있으면 깨고 꺼낼 수 있다.' }); P('sofa', 0, 3); P('sofa', 1, 3); }
     else if (type === 'gear') { P('closet', 0, 0, { fix: 'bow', label: '양궁부 캐비닛', lock: 'n:rk2b', lockMsg: '번호 자물쇠가 걸려 있다. 네 자리다. 번호를 알아야 한다.' }); P('closet', 1, 0, { label: '장비 캐비닛' }); P('lshelf', 3, 0, { label: '매트 선반' }); P('lshelf', 4, 0, { label: '공 선반' }); }
     else if (type === 'club') { P('desk', 0, 0, { label: '동아리방 책상' }); P('desk', 1, 0, { label: '동아리방 책상' }); P('sofa', 0, 3); P('sofa', 1, 3); P('books', 3, 0, { label: '잡지 선반' }); P('closet', 5, 0, { label: '사물함' }); }
-    else if (type === 'facil') { P('lshelf', 0, 0, { fix: 'chainsaw', label: '공구 선반' }); P('lshelf', 1, 0, { label: '공구 선반' }); P('lshelf', 3, 0, { label: '자재 선반' }); P('desk', 5, 0, { label: '작업 일지 책상' }); }
+    else if (type === 'facil') { P('lshelf', 0, 0, { fix: 'chainsaw', label: '공구 선반' }); P('lshelf', 1, 0, { label: '공구 선반' }); P('lshelf', 3, 0, { label: '자재 선반' }); P('vise', 4, 0); P('desk', 5, 0, { label: '작업 일지 책상' }); }
     else if (type === 'office') { P('desk', 0, 0, { label: '사감 책상' }); P('desk', 1, 0, { label: '사감 책상' }); P('closet', 3, 0, { fix: 'keybox', label: '열쇠 보관함' }); P('sofa', 0, 3); P('books', 3, 3, { label: '서류 선반' }); }
     else if (type === 'parcel') { for (let c = 0; c < 4; c++) P('lshelf', c, 0, { label: '택배 선반' }); for (const [c, r] of [[0, 2], [0, 3], [3, 2], [3, 3]]) P('lshelf', c, r, { label: '택배 선반' }); }
     else if (type === 'cvs') { for (let c = 0; c < 3; c++) P('fridge', c, 0, { label: '음료 냉장고' }); P('counter', 8, 0, { label: '계산대' }); for (const c of [3, 4, 5, 6]) P('counter', c, 2, { label: '진열대' }); P('counter', 5, 0, { label: '진열대' }); P('counter', 6, 0, { label: '진열대' }); }
@@ -1986,6 +2005,8 @@ function buildFloor() {
   for (const o of IN.list) { const m = S.mv[o.id]; if (m) { if (IN.o[o.y * w + o.x] === o) IN.o[o.y * w + o.x] = null; o.x = m[0]; o.y = m[1]; } }   // 옮겨 둔 가구는 옮긴 자리에
   for (const o of IN.list) if (S.mv[o.id]) IN.o[o.y * w + o.x] = o;
   hold = null;
+  if (isB(F) && bOf(F).k2 === 'fire' && bFl(F) === 1) { const A = IN.list.filter(o => o.cont && o.k === 'desk' && o.room === 'office2'); if (A.length) A[0].extra = ['firekey']; }   // 상황실 책상의 장비함 열쇠
+  if (isB(F) && bFl(F) === 1 && bOf(F).shops && bOf(F).shops.some(q => q.n === '호텔 엘리시움')) { const o = IN.list.find(o => o.k === 'hsafe'); if (o) { o.fix = 'taser'; o.lock = 'n:rk6'; o.lockMsg = '금고에 번호 자물쇠가 달려 있다. 네 자리다.'; } }
   if (isB(F) && bOf(F).n === '공학관E동' && bFl(F) === 1) { const A = IN.list.filter(o => o.cont && (o.k === 'desk' || o.k === 'closet')); if (A.length) A[0].extra = ['profkey']; }   // 조교 책상 서랍의 진열장 열쇠
   for (const id in NOTES) { const N = NOTES[id]; if (N[2] !== F || !N[3]) continue; const A = IN.list.filter(o => o.room === N[3] && o.k === N[4] && o.cont); if (A.length) A[N[5] % A.length].note = id; }
 }
@@ -2084,7 +2105,7 @@ const ITPL = {
   bat: '/b3d6a2 /a79c43', dumbbell: 'a2536 ab536 S5762', guitar: 'oa5b33 oa7922 /T88d32 K4b11 Kd211', lamp: 'K5d61 K7815 /K78b41 ab254 Yb621',
   golfclub: '/S52bc1 aac32', wrench: '/a4bb42 aa233 _c212 a3b22', knife: '/K3d682 /a79c42 ad311', axe: '/T3dc42 a8254 Sd215',
   hammer: '/T4da72 /a94d83', pipe: '/a3dc42 Gb333', crowbar: '/a3dc42 ac222 ab211 a2d21', shovel: '/T5bc42 /a2e4c4 Kc222',
-  cue: '/a2ed31 /Wd3e21', katana: '/K2e5b2 /S6ad32 /W6ad31 /Y4a6c1', bow: 'oT8866 o_6866 /W838d1 /U28d81 Sd722', arrow: '/U3dc41 Sc322 /R2e4c2', chainsaw: 'O2866 K3542 S8973 K8871 K8c71 W3a22', sickle: 'oSa644 o_b743 /T3e7a2', pickaxe: '/T3dc42 /G82e82', cleaver: 'S6386 W6381 K2542 _c411', lumber: '/T3dd33 /U3d5b3', nailbat: '/K3d6a2 /T79c43 Sa311 Sd611 Sc211 Se511 S9611 Sb811', spear: '/T2eb51 /Sb5e22 Ka611', slingshot: 'T7926 /T7a442 /T8ab42 R4381', nailgun: 'a3594 Sc622 a5935 b9925', pistol: 'a3693 a9935 b7a21 G8722',
+  cue: '/a2ed31 /Wd3e21', halligan: '/R3dc42 /Kb3e62 /K3d2b2 Sd211', etool: '/U3d992 /E99d53 /Eb5e33', taser: 'K4686 Y4882 S5412 Sa412 /B63a31', railhammer: '/T2eb51 /G94e93 /K94e91', katana: '/K2e5b2 /S6ad32 /W6ad31 /Y4a6c1', bow: 'oT8866 o_6866 /W838d1 /U28d81 Sd722', arrow: '/U3dc41 Sc322 /R2e4c2', chainsaw: 'O2866 K3542 S8973 K8871 K8c71 W3a22', sickle: 'oSa644 o_b743 /T3e7a2', pickaxe: '/T3dc42 /G82e82', cleaver: 'S6386 W6381 K2542 _c411', lumber: '/T3dd33 /U3d5b3', nailbat: '/K3d6a2 /T79c43 Sa311 Sd611 Sc211 Se511 S9611 Sb811', spear: '/T2eb51 /Sb5e22 Ka611', slingshot: 'T7926 /T7a442 /T8ab42 R4381', nailgun: 'a3594 Sc622 a5935 b9925', pistol: 'a3693 a9935 b7a21 G8722',
   baton: '/K3d6a3 /a7ac42',
   top: 'b6341 a34a3 a2627 ac627 a546a c6b42 _7411 _8411', puffer: 'b6341 a34a3 a2627 ac627 a546a c5861 c5b61 c2911 cc911 _7411 _8411', pants: 'b4481 a4582 a4739 a9739 a7722',
   socks: 'a3437 a3a52 b3431 a9437 a9a52 b9431', sneakers: 'a2755 a7962 G2bc2 c3911 c5911 c8a31', slippers: 'a2bc2 b5943 W6913 W8913',
@@ -2110,7 +2131,7 @@ const IDEF = {
   band: 'medbox #f1e3c8 #e9b7a0', bandage: 'bandage #f4f1e8', betadine: 'bottle #7a3b24 #f4f1e8 #f2c230', painkiller: 'blister #c8473c', coldmed: 'blister #e2b93b', digest: 'blister #4f8a55',
   pas: 'medbox #f4f1e8 #4f8a55', mask: 'mask #a9d4ee #7fb7d6 #dff0f8', sanitizer: 'pump #dfeaf2 #f4f1e8 #3f7fb0', wipes: 'wipes #7fb7d6 #3f7fb0', thermo: 'thermo', ointment: 'tube #f4f1e8 #c8473c #3f7fb0',
   vitamin: 'jar #f4f1e8 #e0802c #e0802c', sample: 'vial #7a2f6a #2b2f36', cure: 'syringe #5fc4b0',
-  cutter: 'cutter #e2b93b', scissors: 'scissors #c8473c', driver: 'driver #c8473c', multitap: 'multitap #f4f1e8', lighter: 'lighter #e0802c', flash: 'flash #2b2f36', battery: 'battery #2b2f36 #e2b93b', candle: 'tube #f4f1e8 #e0802c #f4f1e8', pgen: 'speaker #d0552f #2b2f36', katana: 'katana', bow: 'bow', arrow: 'arrow', chainsaw: 'chainsaw', bokken: 'cue #8a5a34', sickle: 'sickle', pickaxe: 'pickaxe', cleaver: 'cleaver', lumber: 'lumber', nailbat: 'nailbat', spear: 'spear', profkey: 'key #e2b93b',
+  cutter: 'cutter #e2b93b', scissors: 'scissors #c8473c', driver: 'driver #c8473c', multitap: 'multitap #f4f1e8', lighter: 'lighter #e0802c', flash: 'flash #2b2f36', battery: 'battery #2b2f36 #e2b93b', candle: 'tube #f4f1e8 #e0802c #f4f1e8', pgen: 'speaker #d0552f #2b2f36', katana: 'katana', bow: 'bow', arrow: 'arrow', chainsaw: 'chainsaw', bokken: 'cue #8a5a34', sickle: 'sickle', pickaxe: 'pickaxe', cleaver: 'cleaver', lumber: 'lumber', nailbat: 'nailbat', spear: 'spear', profkey: 'key #e2b93b', firekey: 'key #c8473c', halligan: 'halligan', etool: 'etool', taser: 'taser', railhammer: 'railhammer', whetstone: 'sqtin #7b828a #5a6067', woodglue: 'tube #f4f1e8 #e2b93b #e2b93b',
   powerbank: 'powerbank #f4f1e8', cable: 'cable #f4f1e8', tape: 'roll #c79a5a', ducttape: 'roll #4f8a8a', ties: 'ties #f4f1e8', rope: 'rope #e9e2d2 #c8473c #b9b2a0', hanger: 'hanger #c79a5a',
   opener: 'opener #c8473c', chopsticks: 'chopsticks #d9b27a', papercup: 'papercup #f4f1e8', kettle: 'kettle #f4f1e8 #cfd4d8', burner: 'burner #3f7fb0 #dfe6ea', butane: 'butane #e0802c S #f4f1e8',
   pan: 'pan #5f666e', ext: 'ext #c8473c', elight: 'elight #e0802c', umbrella: 'umbrella #3d4a5c', basket: 'basket #7fb7d6 #5f9ab8', detergent: 'jug #3f7fb0 #f4f1e8 #f2c230',
@@ -2171,7 +2192,7 @@ function findTarget() {
   } else if (S.scene === 'world' && TIP && RIDE) { if (Math.abs(RS) < 1.6) target = { off: 1, label: '내리기' }; }
   else if (S.scene === 'world' && TIP) {
     const nb = nearBld(); if (nb) if (nb && nb.closed && S.br && S.br[nb.i]) nb.closed = false;
-    if (nb) target = nb.closed ? { locked: nb, label: S.inv.indexOf('crowbar') >= 0 || S.inv.indexOf('axe') >= 0 ? '자물쇠 따기' : '셔터가 내려져 있다' } : { enter: { f: 'b' + nb.i, n: bname(nb) }, label: bname(nb) + ' 들어가기' };
+    if (nb) target = nb.closed ? { locked: nb, label: PRY.some(hasI) ? '자물쇠 따기' : '셔터가 내려져 있다' } : { enter: { f: 'b' + nb.i, n: bname(nb) }, label: bname(nb) + ' 들어가기' };
     let m = 1e9; const P = TIP.p; for (let i = 0; i < P.length; i += 2) { const j = (i + 2) % P.length; m = Math.min(m, distSeg(pl.x, pl.y, P[i], P[i + 1], P[j], P[j + 1])); }
     if (m < 3.5) target = { enter: 'tip', label: 'TIP 생활관 들어가기' };
     { let bv = null, bdv = 1.25; for (const o of vehNear(pl.x, pl.y, 4, tmpV)) { const T = VT[o.t], ca = Math.cos(o.a), sa = Math.sin(o.a), dx = pl.x - o.x, dy = pl.y - o.y, d = Math.hypot(Math.max(0, Math.abs(dx * ca + dy * sa) - T.L / 2), Math.max(0, Math.abs(-dx * sa + dy * ca) - T.W / 2)); if (d < bdv) { bdv = d; bv = o; } }
@@ -2205,14 +2226,14 @@ function act() {
   if (T.place) return placeHold();
   if (T.off) return dismount(); if (T.veh) return vmenu(T.veh); if (T.pump) return pumpUse();
   if (T.locked) {                                       // 잠긴 상가: 빠루나 도끼로 딴다. 오래 걸리고 동네가 다 듣는다
-    const tool = S.inv.indexOf('crowbar') >= 0 ? 'crowbar' : S.inv.indexOf('axe') >= 0 ? 'axe' : null, b = T.locked;
+    const tool = PRY.find(hasI) || null, b = T.locked;
     if (!tool) return toast('셔터에 자물쇠가 걸려 있다. 빠루나 도끼가 있으면 딸 수 있다.', 3200);
     toast(ITEMS[tool].n + '로 자물쇠를 딴다. 소리가 크게 난다.', 2800); noise(pl.x, pl.y, 30, true); sfx('shutter');
-    startBusy(tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
+    startBusy(tool === 'halligan' ? 4 : tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
     return;
   }
-  if (T.o && T.o.lock && !(S.ul && S.ul[T.o.id])) { const lk = T.o.lock, code = lk.slice(0, 2) === 'n:', ok = code ? S.notes[lk.slice(2)] : S.inv.indexOf(lk) >= 0, U = S.ul || (S.ul = {});
-    if (ok) { U[T.o.id] = 1; sfx('door'); toast(code ? '동아리방 메모에 있던 번호를 돌렸다. 열렸다.' : '열쇠가 맞는다. 열렸다.', 2200); }
+  if (T.o && T.o.lock && !(S.ul && S.ul[T.o.id])) { const lk = T.o.lock, code = lk.slice(0, 2) === 'n:', pt = lk === 'pry' ? PRY.find(hasI) : null, ok = code ? S.notes[lk.slice(2)] : lk === 'pry' ? pt : S.inv.indexOf(lk) >= 0, U = S.ul || (S.ul = {});
+    if (ok) { U[T.o.id] = 1; sfx(pt ? 'bang' : 'door'); if (pt) noise(pl.x, pl.y, 14, true); toast(pt ? ITEMS[pt].n + '로 문짝을 젖혔다. 소리가 났다.' : code ? '쪽지에 있던 번호를 돌렸다. 열렸다.' : '열쇠가 맞는다. 열렸다.', 2200); }
     else if (T.o.brk && eqOf() && WEAP[eqOf()]) { U[T.o.id] = 1; sfx('glass'); noise(pl.x, pl.y, 16, true); toast('유리를 깼다. 소리가 크게 났다.', 2200); }
     else return toast(T.o.lockMsg || '잠겨 있다.', 4200); save(); }
   if (T.o && T.o.cont) { busy = 0.45 * (has('quick') ? 0.5 : 1) * (has('coward') && zoms.some(z => Math.hypot(z.x - pl.x, z.y - pl.y) < 6) ? 2 : 1); busyFn = () => { sfx('open'); openSheet(T.o); }; noise(pl.x, pl.y, 2.5); }
@@ -2224,6 +2245,7 @@ function act() {
   else if (T.o.k === 'sofa' || T.o.k === 'bedf' || (T.o.k === 'bedh' && !T.o.cont)) sleep();
   else if (T.o.k === 'stairs') goStairs(T.o.dir);
   else if (T.o.k === 'exit' && out(S.floor)) fade(fname(S.floor) + '에서 나왔다.', () => { S.scene = 'world'; pl.x = camX = S.wx; pl.y = camY = S.wy; wz.length = 0; });
+  else if (T.o.k2 === 'fix') benchFix();
   else if (T.o.k2 === 'gen' || T.o.k2 === 'track' || T.o.k2 === 'train') act2(T.o.k2);
   else if (T.o.k === 'exit' && S.inv.indexOf('masterkey') < 0 && !S.fl.act1) toast('현관 셔터가 내려와 있다. 사감실의 마스터키가 있어야 손으로 올릴 수 있다.', 3600);
   else if (T.o.v === 'npc') talk(T.o.npc);
@@ -2295,6 +2317,7 @@ function useItem(id) {
   if (id === 'pgen') { S.inv.splice(i, 1); const d = devPut('gen', S.genF || 0); S.genF = 0; closeSheet(); toast(S.scene === 'world' ? '발전기를 내려놓았다. 가까이서 행동 버튼을 누르면 기름을 넣고 켤 수 있다.' : '발전기를 내려놓았다. 안에서 돌리면 매연이 찬다. 건물 바로 밖에 둬도 전기는 들어온다.', 4600); return; }
   if (id === 'flash' || id === 'elight') { const C = chg(); if (S.lt === id) S.lt = null; else if (C[id] > 0) S.lt = id; sfx('ui'); save(); renderSheet(); select(id); lightHud();
     $('desc').textContent = S.lt === id ? eul(ITEMS[id].n) + ' 켰다. ' + Math.ceil(C[id]) + '% 남았다.' : C[id] > 0 ? eul(ITEMS[id].n) + ' 껐다. ' + Math.ceil(C[id]) + '% 남았다.' : id === 'flash' ? '건전지가 다 됐다. 건전지를 눌러서 갈아 끼우자.' : '불이 안 들어온다. 다 닳았다.'; return; }
+  if (id === 'battery' && hasI('taser') && durOf('taser') < WDUR.taser && (eqOf() === 'taser' || !hasI('flash') || chg().flash > 90)) { S.inv.splice(i, 1); if (!S.du) S.du = {}; S.du.taser = WDUR.taser; sfx('equip'); sel = null; renderSheet(); $('desc').textContent = '전기충격기에 건전지를 갈아 끼웠다. 내구 ' + WDUR.taser + '/' + WDUR.taser + '.'; save(); return; }
   if (id === 'battery' && S.inv.indexOf('flash') >= 0) { const C = chg(); if (C.flash > 90) { $('desc').textContent = '손전등 건전지는 아직 넉넉하다. ' + Math.ceil(C.flash) + '%.'; return; } S.inv.splice(i, 1); C.flash = 100; sfx('equip'); save(); renderSheet(); $('desc').textContent = '손전등 건전지를 갈았다.'; return; }
   if (id === 'mapbook') { S.fl.mapb = 1; $('desc').textContent = '볼펜으로 X표 친 곳이 여럿 있다. 옆에 "경찰이 차로 막음"이라고 적혀 있다. 폰 지도에 옮겨 적었다. 차로 갈 때는 피해 가면 된다.'; save(); return; }
   if (USES[id]) { USES[id](i); return; }
@@ -2305,17 +2328,24 @@ function useItem(id) {
 }
 const used = t => { sel = null; renderSheet(); $('desc').textContent = t; save(); }, hasI = k => S.inv.indexOf(k) >= 0, daily = k => { if (S.fl[k] === gameDay + 1) return false; S.fl[k] = gameDay + 1; return true; };
 function craft(out, parts, tool, done, need) { if (parts.every(hasI) && (!tool || hasI(tool))) { for (const q of parts) S.inv.splice(S.inv.indexOf(q), 1); S.inv.push(out); sfx('equip'); scanInv(); used(done); } else $('desc').textContent = need; }
-function rumor() { const k = ['rk1', 'rk2', 'rk3'].find(q => !S.notes[q]); if (!k) { $('desc').textContent = '에타를 끝까지 내려 봤다. 볼 만한 건 다 봤다.'; return; } S.notes[k] = 1; logAdd('에타에서 봤다: ' + NOTES[k][0]); closeSheet(); readNote(k); }
-const ULAB = { candle: '불 붙이기', pgen: '내려놓기', battery: '손전등에 넣기', nails: '배트에 박기', ducttape: '감기', tape: '무기에 감기', mop: '창 만들기', detergent: '바닥에 쏟기', bleach: '뿌리기', box: '불 붙이기', booktoeic: '불 붙이기', bookaid: '읽기', cookbook: '읽기', bookmath: '읽기', novel: '읽기', boardgame: '한 판 하기', earbuds: '듣기', calc: '뜯기', laptop: '켜기', usb: '꽂기', blanket: '덮고 자기', rope: '짐 묶기', cable: '충전하기', postit: '지도에 표시', ointment: '바르기', betadine: '소독하기', pas: '붙이기', digest: '먹기', towel: '감기', wipes: '닦기' };   // 가방에서 누르면 나오는 단추 이름
+function rumor() { const k = ['rk1', 'rk2', 'rk3', 'rk4', 'rk5', 'rk7', 'rk6'].find(q => !S.notes[q]); if (!k) { $('desc').textContent = '에타를 끝까지 내려 봤다. 볼 만한 건 다 봤다.'; return; } S.notes[k] = 1; logAdd('에타에서 봤다: ' + NOTES[k][0]); closeSheet(); readNote(k); }
+const ULAB = { whetstone: '날 갈기', woodglue: '무기에 바르기', jerryg: '엔진톱에 붓기', candle: '불 붙이기', pgen: '내려놓기', battery: '건전지 넣기', nails: '배트에 박기', ducttape: '감기', tape: '무기에 감기', mop: '창 만들기', detergent: '바닥에 쏟기', bleach: '뿌리기', box: '불 붙이기', booktoeic: '불 붙이기', bookaid: '읽기', cookbook: '읽기', bookmath: '읽기', novel: '읽기', boardgame: '한 판 하기', earbuds: '듣기', calc: '뜯기', laptop: '켜기', usb: '꽂기', blanket: '덮고 자기', rope: '짐 묶기', cable: '충전하기', postit: '지도에 표시', ointment: '바르기', betadine: '소독하기', pas: '붙이기', digest: '먹기', towel: '감기', wipes: '닦기' };   // 가방에서 누르면 나오는 단추 이름
 const CANS = { tuna: 1, ham: 1 }, NOODLE = { ramen: 1, cupramen: 1, dosirak: 1, rice: 1, kimbap: 1 };
 function nearZ(r, fn) { const A = S.scene === 'world' ? wz : zoms; let n = 0; for (const z of A) if (Math.hypot(z.x - pl.x, z.y - pl.y) < r) { fn(z); n++; } return n; }
 function kindle(i, min, t) { if (!hasI('lighter')) return used('불쏘시개로 쓰기 좋은데 라이터가 없다.'); S.inv.splice(i, 1); devPut('candle', min); closeSheet(); toast(t, 2400); }
-function mend(i, k) { const e = eqOf(); if (!e || !WEAP[e]) return used('손에 든 무기가 있어야 감을 수 있다.'); if (durOf(e) >= WDUR[e]) return used(ITEMS[e].n + '은(는) 아직 멀쩡하다.'); S.inv.splice(i, 1); if (!S.du) S.du = {}; S.du[e] = Math.min(WDUR[e], durOf(e) + Math.ceil(WDUR[e] * k)); sfx('equip'); used(ITEMS[e].n + '에 감았다. 내구 ' + S.du[e] + '/' + WDUR[e] + '.'); }
+const BLADE = { katana: 1, knife: 1, cleaver: 1, sickle: 1, axe: 1, etool: 1, spear: 1, scissors: 1, cutter: 1 }, WOODW = { bat: 1, bokken: 1, lumber: 1, cue: 1, guitar: 1, nailbat: 1, umbrella: 1 }, NOFIX = { chainsaw: '엔진톱은 기름으로 돈다. 휘발유 말통을 누르면 채운다.', taser: '전기충격기는 건전지를 누르면 다시 찬다.' };
+function fixable(say) { const e = eqOf(); if (!e || !WEAP[e]) { say('손에 든 무기가 있어야 한다.'); return null; } if (NOFIX[e]) { say(NOFIX[e]); return null; } if (durOf(e) >= WDUR[e]) { say(iga(ITEMS[e].n) + ' 아직 멀쩡하다.'); return null; } return e; }
+function refill(e, k) { if (!S.du) S.du = {}; S.du[e] = Math.min(WDUR[e], durOf(e) + Math.ceil(WDUR[e] * k)); sfx('equip'); return ' 내구 ' + S.du[e] + '/' + WDUR[e] + '.'; }
+function mend(i, k) { const e = fixable(used); if (!e) return; S.inv.splice(i, 1); used(ITEMS[e].n + '에 감았다.' + refill(e, k)); }
+function benchFix() { const e = fixable(t => toast(t, 2600)); if (!e) return; noise(pl.x, pl.y, 9, true); sfx('hitMetal'); startBusy(6, () => { passTime(30); const t = refill(e, 1); toast(ITEMS[e].n + (BLADE[e] ? '의 날을 줄로 세웠다.' : WOODW[e] ? '의 금 간 데를 조이고 다듬었다.' : '의 휜 데를 바이스에 물려서 폈다.') + t + ' 30분 걸렸다.', 3200); save(); }, 'fix', '무기 손보는 중'); }
 const USES = {
   detergent: i => { S.inv.splice(i, 1); const n = nearZ(3.5, z => { z.stun = Math.max(z.stun || 0, 4); }); closeSheet(); toast(n ? '세제를 바닥에 쏟았다. 다가오던 놈들이 미끄러진다.' : '세제를 바닥에 쏟았다. 근처에 아무도 없었다.', 2400); },
   bleach: i => { S.inv.splice(i, 1); const n = nearZ(9, z => { z.st = 'idle'; z.mem = 0; z.wt = 3; }); scentEnd = performance.now() + 9000; closeSheet(); toast(n ? '락스를 뿌렸다. 냄새가 독해서 쫓아오던 놈들이 방향을 잃었다.' : '락스를 뿌렸다. 코만 맵다.', 2400); },
   box: i => kindle(i, 40, '상자를 뜯어서 불을 붙였다. 오래는 못 간다.'),
   tape: i => mend(i, 0.3),
+  whetstone: i => { const e = fixable(used); if (!e) return; if (!BLADE[e]) return used('숫돌은 날붙이에만 쓴다. ' + ITEMS[e].n + '에는 테이프나 작업대가 맞다.'); const t = refill(e, 1); S.wst = (S.wst || 3) - 1; if (S.wst <= 0) { S.inv.splice(i, 1); S.wst = 0; } used(ITEMS[e].n + '의 날을 갈았다.' + t + (S.wst ? ' 숫돌은 ' + S.wst + '번 더 쓴다.' : ' 숫돌이 다 닳았다.')); if (!S.wst) S.wst = 3; },
+  woodglue: i => { const e = fixable(used); if (!e) return; if (!WOODW[e]) return used('목공풀은 나무로 된 무기에만 쓴다.'); S.inv.splice(i, 1); used(ITEMS[e].n + '의 금 간 데를 붙였다.' + refill(e, 0.7)); },
+  jerryg: i => { if (!hasI('chainsaw')) return used('차 주유구나 발전기에 붓는다. 엔진톱이 있으면 여기서 바로 채운다.'); if (durOf('chainsaw') >= WDUR.chainsaw) return used('엔진톱 기름은 가득 차 있다.'); if (!S.du) S.du = {}; S.du.chainsaw = WDUR.chainsaw; S.jc = (S.jc || 0) + 1; if (S.jc >= 5) { S.inv[i] = 'jerry0'; S.jc = 0; } sfx('equip'); used('엔진톱에 기름을 채웠다. 내구 ' + WDUR.chainsaw + '/' + WDUR.chainsaw + '.' + (S.jc ? '' : ' 말통이 비었다.')); },
   rope: i => { if (S.fl.tied) return used('짐은 이미 묶어 놨다.'); S.inv.splice(i, 1); S.fl.tied = 1; used('짐을 묶어서 멨다. 이제 2kg을 더 든다.'); },
   cable: () => { if (!hasI('elight')) return used('충전할 비상조명등이 없다.'); if (!powerHere()) return used('전기가 들어오는 곳이어야 한다. 발전기를 돌려도 된다.'); if (chg().elight >= 100) return used('비상조명등은 이미 가득 차 있다.'); chg().elight = 100; used('비상조명등을 가득 채웠다.'); },
   postit: i => { S.inv.splice(i, 1); const P = S.pins || (S.pins = []); P.push(S.scene === 'world' ? [pl.x, pl.y] : pmMe().slice(0, 2)); if (P.length > 12) P.shift(); used('포스트잇을 붙였다. 폰 지도에 노란 표시로 남는다.'); },
@@ -3169,7 +3199,7 @@ function pmDraw() {
   for (const b of S.wd || []) { if (b.d === 2 && !b.seen) continue; const q = sc(b.x, b.y); x.fillStyle = '#3d5a80'; x.fillRect(q[0] - 3.5, q[1] - 3.5, 7, 7); if (s >= 0.5) label(b.d ? '내려놓은 물건' : '떨어진 가방', q[0], q[1] - 10, 10.5, '#2c4463'); }
   if (s >= 0.3) { const seen = {}; for (const r of mR) { if (!r.n || r.c < (s < 0.8 ? 3 : 2) || r.len < 60) continue; const k = r.n + '|' + Math.round((r.p[0] - r.p[1]) * s / 170) + '|' + Math.round((r.p[0] + r.p[1]) * s / 170); if (seen[k]) continue; const P2 = r.p, m = (P2.length >> 2) << 1, a = sc(P2[Math.max(0, m - 2)], P2[Math.max(1, m - 1)]), b = sc(P2[m], P2[m + 1]); if (m < 2) continue; const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI; x.font = '600 10px Pretendard, sans-serif'; const tw = x.measureText(r.n).width; if (cx < 0 || cx > w || cy < 0 || cy > h || !free(cx, cy, tw * Math.abs(Math.cos(ang)) + 12, tw * Math.abs(Math.sin(ang)) + 12)) continue; seen[k] = 1; x.save(); x.translate(cx, cy); x.rotate(ang); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 3; x.strokeText(r.n, 0, 0); x.fillStyle = '#6b6658'; x.fillText(r.n, 0, 0); x.restore(); } }
   if (s >= 1.0) { let n = 0; for (const b of mB2) { if (n > 70) break; const nm = b.n && b !== TIP ? b.n : s >= 2 && b.shops && b.shops.length ? bshops(b)[0].n : null; if (!nm || (b.area < 150 && s < 2.4)) continue; const q = sc(b.cx, b.cy); if (label(nm, q[0], q[1], b.n ? 10.5 : 9.5, b.n ? '#4a4f57' : '#7a6a52', 0)) n++; } }
-  for (const r of [['rk1', 'lg1', '공학관E동', '진열장'], ['rk2', 'lg2', '체육관', '양궁부'], ['rk2', 'lg2', '학생회관', '동아리방', 'rk2b'], ['rk3', 'lg3', '종합교육관', '시설관리실']]) { if (!S.notes[r[0]] || S.fl[r[1]] || (r[4] && S.notes[r[4]])) continue; const b = M.blds.find(q => q.n === r[2]); if (!b) continue; const q = sc(b.cx, b.cy); x.strokeStyle = '#b0741a'; x.lineWidth = 2; x.beginPath(); x.arc(q[0], q[1], 7, 0, 7); x.stroke(); x.fillStyle = '#b0741a'; x.font = '800 9px Pretendard, sans-serif'; x.fillText('?', q[0], q[1] + 0.5); label(r[3], q[0], q[1] + 14, 10.5, '#7a4f10', 1); }   // 소문으로 들은 곳
+  for (const r of [['rk1', 'lg1', '공학관E동', '진열장'], ['rk2', 'lg2', '체육관', '양궁부'], ['rk2', 'lg2', '학생회관', '동아리방', 'rk2b'], ['rk3', 'lg3', '종합교육관', '시설관리실'], ['rk4', 'lg4', '시흥소방서', '구조 장비함'], ['rk5', 'lg5', '대학본부', '예비군 연대'], ['rk6', 'lg6', '@호텔 엘리시움', '프런트 금고'], ['rk7', 'lg7', '@st', '기계실']]) { if (!S.notes[r[0]] || S.fl[r[1]] || (r[4] && S.notes[r[4]])) continue; const b = r[2] === '@st' ? (PLACES[0] ? { cx: PLACES[0].x, cy: PLACES[0].y } : null) : r[2][0] === '@' ? M.blds.find(q => q.shops && q.shops.some(v => v.n === r[2].slice(1))) : M.blds.find(q => q.n === r[2]); if (!b) continue; const q = sc(b.cx, b.cy); x.strokeStyle = '#b0741a'; x.lineWidth = 2; x.beginPath(); x.arc(q[0], q[1], 7, 0, 7); x.stroke(); x.fillStyle = '#b0741a'; x.font = '800 9px Pretendard, sans-serif'; x.fillText('?', q[0], q[1] + 0.5); label(r[3], q[0], q[1] + 14, 10.5, '#7a4f10', 1); }   // 소문으로 들은 곳
   for (const p of S.pins || []) { const q = sc(p[0], p[1]); x.fillStyle = '#e2b93b'; x.fillRect(q[0] - 5, q[1] - 5, 10, 10); x.strokeStyle = '#8a6a14'; x.lineWidth = 1; x.strokeRect(q[0] - 5, q[1] - 5, 10, 10); }
   if (S.fl.mapb) { x.strokeStyle = '#c8362b'; x.lineWidth = 2; for (const e of SPEC) { if (!e.veh || e.id.slice(0, 2) !== 'rb' || e.id.slice(-2) !== '_0') continue; const q = sc(e.x, e.y); x.beginPath(); x.moveTo(q[0] - 4, q[1] - 4); x.lineTo(q[0] + 4, q[1] + 4); x.moveTo(q[0] + 4, q[1] - 4); x.lineTo(q[0] - 4, q[1] + 4); x.stroke(); } }   // 안내 지도에 표시돼 있던 막힌 길
   if (s >= 1.4) for (const p of M.pois) { if (p.k !== 'bus') continue; const q = sc(p.x, p.y); if (q[0] < 0 || q[0] > w || q[1] < 0 || q[1] > h) continue; x.fillStyle = '#3a5f8a'; x.fillRect(q[0] - 2.5, q[1] - 2.5, 5, 5); }
@@ -4010,13 +4040,18 @@ function noise(x, y, r, show) {                         // 소리: 벽 너머로
   if (show) fx.push({ x, y, r, t: 0, a: 0.5 });
   for (const z of zoms) { const d = Math.hypot(z.x - x, z.y - y); if (d < (losT(x, y, z.x, z.y) ? r : r * 0.55) && z.st !== 'chase') { z.st = 'inv'; z.slow = 0; z.tx = Math.floor(x); z.ty = Math.floor(y); zf.delete(z); } }
 }
-const WEAP = { katana: [92, 0.5], chainsaw: [130, 0.4], bokken: [36, 0.55], sickle: [38, 0.5], pickaxe: [60, 1.1], cleaver: [34, 0.48], lumber: [30, 0.75], nailbat: [58, 0.85], spear: [50, 0.6], axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5], guitar: [24, 0.9], stand: [20, 0.7], umbrella: [16, 0.6], cutter: [12, 0.4], driver: [15, 0.45] };   // [피해, 다음 공격까지]
-const WDUR = { katana: 180, chainsaw: 60, bokken: 70, sickle: 45, pickaxe: 70, cleaver: 55, lumber: 25, nailbat: 50, spear: 35, axe: 70, bat: 45, hammer: 80, pipe: 90, crowbar: 120, shovel: 60, cue: 12, baton: 100, dumbbell: 150, ext: 40, golfclub: 25, wrench: 110, pan: 50, knife: 30, scissors: 18, guitar: 6, stand: 10, umbrella: 14, cutter: 10, driver: 40 };   // 몇 번 치면 망가지나
+const PRY = ['halligan', 'crowbar', 'axe'];   // 셔터 자물쇠나 캐비닛을 젖힐 수 있는 것(빠른 순)
+const WEAP = { halligan: [72, 0.8], etool: [64, 0.6], taser: [18, 0.9], railhammer: [105, 1.25], katana: [92, 0.5], chainsaw: [130, 0.4], bokken: [36, 0.55], sickle: [38, 0.5], pickaxe: [60, 1.1], cleaver: [34, 0.48], lumber: [30, 0.75], nailbat: [58, 0.85], spear: [50, 0.6], axe: [55, 0.95], bat: [40, 0.8], hammer: [34, 0.6], pipe: [42, 0.9], crowbar: [50, 1.0], shovel: [44, 1.0], cue: [22, 0.5], baton: [34, 0.55], dumbbell: [46, 0.95], ext: [38, 0.85], golfclub: [36, 0.7], wrench: [32, 0.65], pan: [28, 0.6], knife: [26, 0.42], scissors: [14, 0.5], guitar: [24, 0.9], stand: [20, 0.7], umbrella: [16, 0.6], cutter: [12, 0.4], driver: [15, 0.45] };   // [피해, 다음 공격까지]
+const WDUR = { halligan: 220, etool: 170, taser: 25, railhammer: 240, katana: 180, chainsaw: 60, bokken: 70, sickle: 45, pickaxe: 70, cleaver: 55, lumber: 25, nailbat: 50, spear: 35, axe: 70, bat: 45, hammer: 80, pipe: 90, crowbar: 120, shovel: 60, cue: 12, baton: 100, dumbbell: 150, ext: 40, golfclub: 25, wrench: 110, pan: 50, knife: 30, scissors: 18, guitar: 6, stand: 10, umbrella: 14, cutter: 10, driver: 40 };   // 몇 번 치면 망가지나
+QUESTS.push(['s', '소방서 할리건', '시흥소방서 1층 차고 구조 장비함. 열쇠는 상황실 책상에 있다고 한다.', () => S.notes.rk4, () => S.fl.lg4, 0, '구조 장비함을 열었다.'],
+  ['s', '예비군 연대 야전삽', '대학본부 1층 예비군 연대 캐비닛. 빠루나 도끼로 젖혀야 한다.', () => S.notes.rk5, () => S.fl.lg5, 0, '예비군 캐비닛을 젖혔다.'],
+  ['s', '엘리시움 프런트 금고', '49블럭 호텔 엘리시움 1층 프런트 금고. 번호는 쪽지에 있다.', () => S.notes.rk6, () => S.fl.lg6, 0, '프런트 금고를 열었다.'],
+  ['s', '선로 점검 해머', '정왕역 기계실 선로 장비함.', () => S.notes.rk7, () => S.fl.lg7, 0, '선로 장비함을 열었다.']);
 QUESTS.push(['s', '사무라이 교수의 칼', '공학관 E동 4층 교수 연구실 진열장. 열쇠는 E동 1층 조교 책상에 있다고 한다.', () => S.notes.rk1, () => S.fl.lg1, 0, '교수 연구실 진열장을 열었다.'],
   ['s', '양궁부 장비', '체육관 2층 장비실 캐비닛. 번호는 학생회관 3층 동아리방 책상에 적혀 있다고 한다.', () => S.notes.rk2, () => S.fl.lg2, 0, '양궁부 캐비닛을 열었다.'],
   ['s', '조경 반장의 엔진톱', '종합교육관 1층 시설관리실 공구 선반.', () => S.notes.rk3, () => S.fl.lg3, 0, '시설관리실에서 엔진톱을 찾았다.']);
-const WNOISE = { chainsaw: 22 };   // 휘두를 때 나는 소리(없으면 5.5)
-const WHIT = { katana: 'hitBlade', chainsaw: 'hitBlade', sickle: 'hitBlade', cleaver: 'hitBlade', spear: 'hitBlade', bokken: 'hitWood', lumber: 'hitWood', knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
+const WNOISE = { chainsaw: 22, taser: 2.5, railhammer: 8 };   // 휘두를 때 나는 소리(없으면 5.5)
+const WHIT = { etool: 'hitBlade', taser: 'nail', katana: 'hitBlade', chainsaw: 'hitBlade', sickle: 'hitBlade', cleaver: 'hitBlade', spear: 'hitBlade', bokken: 'hitWood', lumber: 'hitWood', knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
 const eqOf = () => (S.eq && S.inv.indexOf(S.eq) >= 0 ? S.eq : null);
 const durOf = id => (S.du && S.du[id] != null ? S.du[id] : WDUR[id]);          // 같은 종류가 여러 개여도 쓰던 것 하나의 내구만 따로 센다
 const ammoOf = id => S.inv.filter(v => v === RANGED[id][0]).length;
@@ -4044,7 +4079,7 @@ function wstat(id) {                                    // 가방과 설명에 �
 }
 function wear(wp) {                                     // 칠 때마다 닳는다. 다 닳으면 부서지고 다음 것을 든다
   if (!S.du) S.du = {}; const d = durOf(wp) - 1;
-  if (d > 0) { S.du[wp] = d; if (d === Math.ceil(WDUR[wp] * 0.2)) toast(iga(ITEMS[wp].n) + ' 곧 망가질 것 같다.', 1800); return; }
+  if (d > 0) { S.du[wp] = d; if (d === Math.ceil(WDUR[wp] * 0.2)) toast(wp === 'taser' ? '전기충격기가 거의 방전됐다. 건전지를 넣어야 한다.' : wp === 'chainsaw' ? '엔진톱 기름이 거의 떨어졌다. 휘발유 말통으로 채운다.' : iga(ITEMS[wp].n) + ' 곧 망가질 것 같다. 테이프를 감거나 작업대에서 손본다.', 2800); return; }
   delete S.du[wp]; S.inv.splice(S.inv.indexOf(wp), 1); S.eq = null; sfx('brk'); const nx = bestWeapon(); S.eqM = 0; if (nx) { S.eq = nx; S.eqOff = 0; }
   toast(iga(ITEMS[wp].n) + ' 망가졌다. ' + (nx ? ro(ITEMS[nx].n) + ' 바꿔 들었다.' : '이제 맨손이다.'), 2800);
 }
@@ -4083,7 +4118,7 @@ function attack(z) {                                    // 휘두르면 앞쪽�
     let dx = t.x - pl.x, dy = t.y - pl.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
     for (let s = 0; s < (wp ? 4 : 9); s++) { const nx = t.x + dx * 0.15, ny = t.y + dy * 0.15; if (inW ? !!insideBuilding(nx, ny) : solidIn(Math.floor(nx), Math.floor(ny))) break; t.x = nx; t.y = ny; }
     if (!t.mh) t.mh = Math.max(100, t.hp); t.hb = 3; t.wu = 0;                                        // 맞으면 덮치려던 동작이 끊긴다
-    t.stun = (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); t.hp -= dmg; t.st = 'chase'; t.mem = 8; marks.push({ x: t.x, y: t.y, t0: performance.now(), txt: '-' + dmg });
+    t.stun = wp === 'taser' ? 3.5 : (wp ? 0.7 : 1.5) * (has('brawl') ? 1.5 : 1); t.hp -= dmg; t.st = 'chase'; t.mem = 8; marks.push({ x: t.x, y: t.y, t0: performance.now(), txt: '-' + dmg });
   }
   S.fatigue = clamp100(S.fatigue - (wp ? 0.5 : 0.3) - (hit.length - 1) * 0.15); noise(pl.x, pl.y, wp ? WNOISE[wp] || 5.5 : 3.5, true); if (wp === 'chainsaw') sfx('engine', 1);
   swing(wp ? 'melee' : 'push', wp); sfx('swing'); sfx(wp ? WHIT[wp] || 'hitMetal' : 'shove');

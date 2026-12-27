@@ -736,7 +736,7 @@ function hud(dt) {
   const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
   $('clock').firstElementChild.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   $('clock').lastElementChild.textContent = '2021. 3. ' + (2 + gameDay) + '. ' + DAYS[gameDay % 7];
-  if (S.scene === 'in') { const r = IN.room[Math.floor(pl.y) * IN.w + Math.floor(pl.x)]; $('where').firstElementChild.textContent = out(S.floor) ? fname(S.floor) : 'TIP 생활관 ' + fname(S.floor); $('where').lastElementChild.textContent = RNAME[r] || '복도'; return; }
+  if (S.scene === 'in') { const r = IN.room[Math.floor(pl.y) * IN.w + Math.floor(pl.x)]; $('where').firstElementChild.textContent = out(S.floor) ? fname(S.floor) : 'TIP 생활관 ' + fname(S.floor); $('where').lastElementChild.textContent = (RNAME[r] || '복도') + (IN.safe && IN.safe[Math.floor(pl.y) * IN.w + Math.floor(pl.x)] ? ' · 안전지대' : ''); return; }
   let road = null, rd = 30;
   query(IX.r, M.roads, pl.x - 30, pl.y - 30, pl.x + 30, pl.y + 30, tmpR);
   for (const r of tmpR) if (r.n) { const d = distLine(pl.x, pl.y, r.p); if (d < rd) { rd = d; road = r; } }
@@ -1536,14 +1536,14 @@ const ITPL = {
   cup: 'b34a2 a4684 a5a64 c4782', papercup: 'W4481 a4584 a5963 W4581', pouch: 'b33a1 a34a9 b3da1 c5764', tallpouch: 'b4281 a438a b4d81 c6744',
   boxu: 'a428c c4583 b6a42', medbox: 'b35a1 a36a7 R7813 R6931', bar: 'a27c4 b2714 bd714 c5962', kimbap: 'a7322 a6542 a5762 a4982 a3ba2 c6943',
   tray: 'a25c8 W3654 b9643 c9a41 E3b51', ricebowl: 'b35a2 a4785 a5c61', jar: 'b5362 a458a c5863', tub: 'b34a2 a4688 c5963',
-  bread: 'oa8753 a3886 b3d81', apple: 'oa8944 U8312 E9421 W6711', gyul: 'oa8944 E7421 W6711', eggs: 'oa5a34 oab934 W4811 Wa711',
+  bread: 'oa8753 a3886 b3d81', apple: 'oa8944 U8312 E9421 W6711', gyul: 'oa8944 E7421 W6711', eggs: 'a2723 a5723 a8723 ab723 b1ad4 c1ad1 c4b11 c7b11 cab11',
   ball: 'oa8944 c6613 ca913', tube: 'b2822 a4783 ac615', blister: 'S35a7 a4622 a7622 aa622 a4922 a7922 aa922',
-  roll: 'oa8955 o_8922', bandage: 'oa7955 o_7922 aac42', mask: 'a4685 c4781 c4981 S2821 Sc821', pump: 'b5231 b7322 a5569 c5863',
+  roll: 'oa8955 o_8922', bandage: 'oa7955 o_7922 aac42', mask: '/S45231 /Sb5d31 /S4a2c1 /Sbadc1 a4586 b4581 c4781 c4981', pump: 'b5231 b7322 a5569 c5863',
   wipes: 'b35a1 a36a7 W6842', thermo: '/W4bc32 /S2d4b1 Bb411', vial: 'b6342 S6548 a6945', syringe: '/Sb4693 /aa5781 /Gd2b41 /Gc1e31 /S692d1',
   cutter: '/a3cb43 /Sb4d21', scissors: '/S6bb22 /Sab522 oa5c22 oabc22 o_5c11 o_bc11', driver: '/a2d683 /S79d21', lighter: 'a6658 S6452 Ka322',
-  flash: 'a2783 Sa635 Yd615', battery: 'S7221 b6343 a6648', powerbank: 'a438b B6511 B8511 Ba511 S6c41', cable: 'oa8a54 o_8a32 Wb432 Sc231',
-  ties: '/a2c931 /a5db51 /a8dd71', rope: 'oa8955 o_8922 abc23', hanger: 'a8213 a9111 /a852a1 /a85ea1 a2ad1', opener: '/a3cb42 oSb432 o_b411',
-  chopsticks: '/a3dc31 /a5dd51', kettle: 'a3787 b4661 K6521 a1822 Kb911 Kc913 Kbc11', burner: 'a28c4 K4681 K5711 Ka711 Rba22',
+  flash: 'a2783 Sa635 Yd615', battery: 'S7221 b6343 a6648', powerbank: 'a438b B6511 B8511 Ba511 S6c41', cable: 'oa8a55 o_8a44 /a44661 S2233 /ac4b61 Sc222',
+  ties: 'oa7a44 o_7a33 aa633 /ad4f21', rope: 'oa8964 b7528 c3911 c4a11 cb811 cc911', hanger: 'S8212 S9111 Sa211 /a862a2 /a86ea2', opener: '/a3cb42 oSb432 o_b411',
+  chopsticks: '/a3dc31 /a5dd51', kettle: 'a3787 b4661 K6521 a1822 Kb911 Kc913 Kbc11', burner: 'S28c1 a29c5 K4623 Ka623 K6741 R3b22 bab33',
   butane: 'S7122 a536b c5663 W5a61', pan: 'oK6955 oa6944 Kb842', ext: 'K6231 K7412 a5569 W5862 /Kb5d81', multitap: 'a27c4 K4822 K7822 Ka822 R2811',
   elight: 'K6341 a4588 Y5763 K5b61', umbrella: '/a4bc33 /Sc3e11 /K2d4b1', basket: 'K4481 K4413 Kb413 b27c1 a38a5 _5a12 _8a12 _ba12',
   jug: 'b5232 a448a _9522 c4963', towel: 'a36a7 c38a1 c3ba1', blanket: 'a35a3 b38a3 a3ba3', cbox: 'a35a8 b35a2 c7524',
@@ -1561,25 +1561,25 @@ const ITPL = {
   book: 'a439b b432b c7542 c7931', notebook: 'a439b W7542 K4411 K4711 K4a11 K4d11',
   phone: 'a526c b6349 W7d21', laptop: 'a34a7 b4585 S2bc2 K6c41', buds: 'oa5722 a5914 oab722 ab914', speaker: 'a438b ob8622 ob8b22',
   calc: 'a438b b5462 W5811 W7811 W9811 W5a11 W7a11 W9a11 W5c11 W7c11 O9c11', usb: 'S6343 K7411 a5668 c7922',
-  card: 'c7232 a35a7 b4734 G8741 G8931', keycard: 'a35a7 b37a2 Y4a21', coins: 'oa6a33 oba733 W5911 W9611', pen: '/a4cc42 /K2e3d1 /Sc4d31',
+  card: 'c7232 a35a7 b4734 G8741 G8931', keycard: 'a35a7 b37a2 Y4a21', coins: 'oa8a54 b4771 Y7522 c6b41', pen: '/a4cc42 /K2e3d1 /Sc4d31',
   postit: 'a4499 bbb22 c6651 c6851', mirror: 'oa8644 ob8633 c7b24', pack: 'W6212 W8312 a546a b5463', game: 'a26c7 b26c1 W4933 Y9933 K5a11 Kaa11',
-  plugs: 'oa5822 oab822 c5a71', marbles: 'oa5a22 ob9622 ocbb22 W4911 W8511', nails: '/S3c871 /S6eb91 /S9cd81 G8611 Gb811 Gd711',
+  plugs: 'a3835 a4711 aa835 ab711 c4611 c5511 c6441 ca511 cb611', marbles: 'oa5a22 ob9622 ocbb22 W4911 W8511', nails: 'G3591 S3695 G5615 G7615 G9615 S3b12 S6b12 S9b12 Sbb12',
   ammo: 'a3726 b3522 a7726 b7522 ab726 bb522', key: 'oa5533 o_5511 /a77cc2 aad12 acb12', paper: 'a438b _b311 b5551 b5761 b5961 b5b41',
 };
 const IDEF = {
   ramen: 'pouch #d1432f #f2c230 #f4f1e8', cupramen: 'cup #f4f1e8 #d1432f #d1432f', rice: 'ricebowl #f4f1e8 #d1432f', tuna: 'tin #e2b93b S #2f6fa8', ham: 'sqtin #2f4f9a S #e2b93b',
   kimbap: 'kimbap #2e3a2f K #f4f1e8', dosirak: 'tray #3a3f46 #c8473c #e2b93b', snack: 'tallpouch #e0802c #f2c230 #f4f1e8', choco: 'bar #6a4628 #e2b93b #f4f1e8', ebar: 'bar #4f8a55 #cfd4d8 #f4f1e8',
-  cereal: 'boxu #e2b93b #c8473c #f4f1e8', bread: 'bread #d9a865 #b07a45', egg: 'eggs #f1e3c8', kimchi: 'jar #c8473c #f4f1e8 #f4f1e8', gim: 'pouch #2e4a36 #1f3326 #e2b93b',
+  cereal: 'boxu #e2b93b #c8473c #f4f1e8', bread: 'bread #d9a865 #b07a45', egg: 'eggs #f6ead2 #b9ad98 #9a8f7c', kimchi: 'jar #c8473c #f4f1e8 #f4f1e8', gim: 'pouch #2e4a36 #1f3326 #e2b93b',
   gochu: 'tub #c8473c #e2b93b #f4f1e8', apple: 'apple #c8473c', gyul: 'gyul #ee9a2e', jelly: 'tallpouch #d96a9a #f4f1e8 #f2c230', chicken: 'pouch #f4f1e8 #3f7fb0 #e9b7a0',
   mandu: 'tallpouch #3f7fb0 #f4f1e8 #f1e3c8', coffeemix: 'boxu #f2c230 #c8473c #70492a', protein: 'jar #2b2f36 #c8473c #e2b93b',
   water5: 'bottle #a9d4ee #3f7fb0 #3f7fb0', water2: 'bigbottle #a9d4ee #3f7fb0 #3f7fb0', ion: 'bottle #dfeaf2 #3f7fb0 #2f6fa8', cancoffee: 'can #70492a S #f1e3c8', edrink: 'can #22262b S #9ad13a',
   milk: 'carton #f4f1e8 S #3f7fb0', cola: 'bottle #3a2620 #c8473c #c8473c', beer: 'can #e2b93b S #f4f1e8', soju: 'glass #4f8a55 #cfd4d8 #f4f1e8', pet: 'bottle #dfe8ee #cfd4d8 #eef3f6',
   band: 'medbox #f1e3c8 #e9b7a0', bandage: 'bandage #f4f1e8', betadine: 'bottle #7a3b24 #f4f1e8 #f2c230', painkiller: 'blister #c8473c', coldmed: 'blister #e2b93b', digest: 'blister #4f8a55',
-  pas: 'medbox #f4f1e8 #4f8a55', mask: 'mask #f4f1e8 S #dfe6ea', sanitizer: 'pump #dfeaf2 #f4f1e8 #3f7fb0', wipes: 'wipes #7fb7d6 #3f7fb0', thermo: 'thermo', ointment: 'tube #f4f1e8 #c8473c #3f7fb0',
+  pas: 'medbox #f4f1e8 #4f8a55', mask: 'mask #a9d4ee #7fb7d6 #dff0f8', sanitizer: 'pump #dfeaf2 #f4f1e8 #3f7fb0', wipes: 'wipes #7fb7d6 #3f7fb0', thermo: 'thermo', ointment: 'tube #f4f1e8 #c8473c #3f7fb0',
   vitamin: 'jar #f4f1e8 #e0802c #e0802c', sample: 'vial #7a2f6a #2b2f36', cure: 'syringe #5fc4b0',
   cutter: 'cutter #e2b93b', scissors: 'scissors #c8473c', driver: 'driver #c8473c', multitap: 'multitap #f4f1e8', lighter: 'lighter #e0802c', flash: 'flash #2b2f36', battery: 'battery #2b2f36 #e2b93b',
-  powerbank: 'powerbank #f4f1e8', cable: 'cable #f4f1e8', tape: 'roll #c79a5a', ducttape: 'roll #4f8a8a', ties: 'ties #2b2f36', rope: 'rope #e9e2d2', hanger: 'hanger #7b828a',
-  opener: 'opener #c8473c', chopsticks: 'chopsticks #d9b27a', papercup: 'papercup #f4f1e8', kettle: 'kettle #f4f1e8 #cfd4d8', burner: 'burner #3f7fb0', butane: 'butane #e0802c S #f4f1e8',
+  powerbank: 'powerbank #f4f1e8', cable: 'cable #f4f1e8', tape: 'roll #c79a5a', ducttape: 'roll #4f8a8a', ties: 'ties #f4f1e8', rope: 'rope #e9e2d2 #c8473c #b9b2a0', hanger: 'hanger #c79a5a',
+  opener: 'opener #c8473c', chopsticks: 'chopsticks #d9b27a', papercup: 'papercup #f4f1e8', kettle: 'kettle #f4f1e8 #cfd4d8', burner: 'burner #3f7fb0 #dfe6ea', butane: 'butane #e0802c S #f4f1e8',
   pan: 'pan #5f666e', ext: 'ext #c8473c', elight: 'elight #e0802c', umbrella: 'umbrella #3d4a5c', basket: 'basket #7fb7d6 #5f9ab8', detergent: 'jug #3f7fb0 #f4f1e8 #f2c230',
   bleach: 'bigbottle #f4f1e8 #3f7fb0 #f2c230', towel: 'towel #f4f1e8 S #7fb7d6', blanket: 'blanket #d9c9a8 #b9a37c', box: 'cbox #c79a5a #d9b27a #f1e3c8', broom: 'broom #e2b93b', mop: 'broom #dfe6ea',
   diesel: 'jerry #e2b93b #2b2f36 #c8473c',
@@ -1593,7 +1593,7 @@ const IDEF = {
   bookmath: 'book #3f5f8a #2f4a70 #f4f1e8', bookcircuit: 'book #4f8a55 #3a6a40 #f4f1e8', bookaid: 'book #f4f1e8 #c8473c #c8473c', booktoeic: 'book #e2b93b #b8922a #2b2f36',
   novel: 'book #8a5a7a #6a4460 #f4f1e8', note: 'notebook #e0802c', cookbook: 'book #e9b7a0 #c8473c #70492a',
   phone: 'phone #2b2f36 #7fb7d6', laptop: 'laptop #9aa0a6 #7fb7d6', earbuds: 'buds #f4f1e8', speaker: 'speaker #c8473c #2b2f36', calc: 'calc #3a3f46 #b9c9a8', usb: 'usb #3f7fb0 #f4f1e8 #f4f1e8',
-  idcard: 'card #f4f1e8 #e9b7a0 #3f7fb0', cardkey: 'keycard #f4f1e8 #3f7fb0', stationcard: 'card #f2c230 #e9b7a0 #2b2f36', coins: 'coins #e2b93b #cfd4d8', pen: 'pen #3f7fb0', postit: 'postit #f2e36a #d9c94a #8a7a2a',
+  idcard: 'card #f4f1e8 #e9b7a0 #3f7fb0', cardkey: 'keycard #f4f1e8 #3f7fb0', stationcard: 'card #f2c230 #e9b7a0 #2b2f36', coins: 'coins #8a5a34 #e2b93b #70492a', pen: 'pen #3f7fb0', postit: 'postit #f2e36a #d9c94a #8a7a2a',
   mirror: 'mirror #d96a9a #cfe6f0 #d96a9a', cigar: 'pack #f4f1e8 #c8473c', boardgame: 'game #4f8a55 #3a6a40', earplug: 'plugs #e0802c #e0802c #3f7fb0',
   armkey: 'key #9aa0a6', trainkey: 'key #e2b93b', masterkey: 'key #c8473c',
 };
@@ -1953,6 +1953,11 @@ function drawIn() {
       else if (hf < 0.11) { g.fillStyle = shade('#e8e4da', dm2); g.fillRect(x + hf * 6, y + 0.3, 0.22, 0.3); if (hf < 0.07) g.fillRect(x + 0.55, y + 0.6, 0.3, 0.2); g.fillStyle = shade('#9aa3a8', dm2); g.fillRect(x + hf * 6 + 0.04, y + 0.38, 0.14, 0.03); }
       else if (hf < 0.16 && WALLC[rm] === '#d9cdb8') { g.fillStyle = shade(['#3d6fb0', '#b5482f', '#4f7f52', '#8a8f96'][(hf * 400) & 3], dm2); g.fillRect(x + 0.25, y + 0.35, 0.45, 0.3); g.fillRect(x + 0.2, y + 0.45, 0.2, 0.3); }
       else if (hf > 0.94) { g.fillStyle = shade(c, 0.72 * dm2); g.fillRect(x + 0.1, y + 0.2, 0.7, 0.08); g.fillRect(x + 0.3, y + 0.5, 0.5, 0.06); } } }
+  if (IN.safe) for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {   // 안전지대: 바닥을 살짝 물들이고 가장자리에 테이프를 붙인다
+    if (!IN.safe[y * w + x]) continue; const s = stOf(x, y); if (!s) continue; g.fillStyle = s === 2 ? 'rgba(86,150,96,.2)' : 'rgba(86,150,96,.1)'; g.fillRect(x, y, 1.03, 1.03);
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (y + ay) * w + x + ax, t = IN.t[k]; if (IN.safe[k] || (t !== 1 && t !== 3)) continue;
+      for (let i = 0; i < 4; i++) { g.fillStyle = shade(i & 1 ? '#2b2f36' : '#e2b93b', s === 2 ? 1 : 0.45); if (ax) g.fillRect(ax > 0 ? x + 0.9 : x, y + i * 0.25, 0.12, 0.26); else g.fillRect(x + i * 0.25, ay > 0 ? y + 0.9 : y, 0.26, 0.12); } }
+  }
 
   drawTrail();
   g.fillStyle = 'rgba(20,26,34,.28)'; g.beginPath(); g.ellipse(pl.x, pl.y, 0.42, 0.42, 0, 0, 7); g.fill();
@@ -2505,8 +2510,8 @@ const needName = k => (k.slice(0, 2) === 'c:' ? (k.slice(2) === '음료' ? '마�
 const needHave = k => (k.slice(0, 2) === 'c:' ? S.inv.filter(v => ITEMS[v].c === k.slice(2) && NOGIVE.indexOf(v) < 0).length : S.inv.filter(v => v === k).length);
 const needOk = N => N.need.every(([k, n]) => needHave(k) >= n);
 const needText = N => N.need.map(([k, n]) => needName(k) + ' ' + Math.min(n, needHave(k)) + '/' + n).join(' · ');
-function npcPlace(F, put) {                             // 방 제일 안쪽 빈자리에 세운다
-  const w = IN.w, h = IN.h;
+function npcPlace(F, put) {                             // 방 제일 안쪽 빈자리에 세운다. 그 둘레는 감염자가 못 들어오는 안전지대
+  const w = IN.w, h = IN.h; IN.safe = new Uint8Array(w * h);
   for (const id in NPCS) {
     const N = NPCS[id]; if (N.F !== F) continue; let best = null, bs = -1; const d = N.door ? IN.doors.find(q => q.n === N.door) : null;
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -2516,6 +2521,8 @@ function npcPlace(F, put) {                             // 방 제일 안쪽 빈
     }
     if (!best) continue; put('prop', best[0], best[1], IN.room[best[1] * w + best[0]], { v: 'npc', npc: id, n: N.n, h: 1.7, act: N.n + (jong(N.n) ? '과' : '와') + ' 이야기하기' });
     if (d) { d.n = N.door + ' · 안에 사람 있어요'; if (d.st === 'locked') d.st = 'closed'; }
+    const q = [best[0] + best[1] * w]; IN.safe[q[0]] = 1;
+    for (let i = 0; i < q.length; i++) { const c = q[i], x = c % w, y = (c - x) / w; for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay, k = nx + ny * w; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1 || IN.safe[k] || IN.t[k] !== 1 || Math.hypot(nx - best[0], ny - best[1]) > 5.2) continue; IN.safe[k] = 1; q.push(k); } }
   }
 }
 /* 대화 창 */
@@ -2674,10 +2681,10 @@ function losT(x0, y0, x1, y1) {
   for (let i = 1; i < n; i++) { const cx = Math.floor(x0 + dx * i / n), cy = Math.floor(y0 + dy * i / n); if (cx === ex && cy === ey) break; const t = tileAt(cx, cy); if (t === 2 || t === 0 || (t === 3 && IN.dmap[cy * IN.w + cx].st !== 'open')) return false; }
   return true;
 }
-function bfs(tx, ty) {                                  // 목적지에서 퍼져 나가는 거리 지도
+function bfs(tx, ty, zo) {                              // 목적지에서 퍼져 나가는 거리 지도. zo: 감염자용, 안전지대는 막힌 곳으로 친다
   const w = IN.w, h = IN.h, D2 = new Int16Array(w * h).fill(-1), q = [tx + ty * w]; D2[q[0]] = 0;
   for (let i = 0; i < q.length; i++) { const c = q[i], x = c % w, y = (c - x) / w, d = D2[c] + 1;
-    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const k = nx + ny * w; if (D2[k] >= 0 || solidIn(nx, ny)) continue; D2[k] = d; q.push(k); } }
+    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const k = nx + ny * w; if (D2[k] >= 0 || solidIn(nx, ny) || (zo && IN.safe && IN.safe[k])) continue; D2[k] = d; q.push(k); } }
   return D2;
 }
 function restoreDrops() { IN.drops = []; for (const d of S.drops) if ((d.f || 9) === S.floor) IN.drops.push({ k: 'drop', x: d.x, y: d.y, id: d.id, cont: 'drop', label: d.label, body: d.body }); }
@@ -2697,6 +2704,7 @@ function initZoms() {
     if (F === 5) A0.push({ x: 22.5, y: 3.5, hp: 170, who: '도윤 선배' });
     { const NP = IN.list.filter(o => o.v === 'npc'); if (NP.length) S.zf[F] = A0.filter(z => z.who || !NP.some(o => Math.hypot(o.x + 0.5 - z.x, o.y + 0.5 - z.y) < 5.5 || (!OPENR[o.room] && IN.room[Math.floor(z.y) * IN.w + Math.floor(z.x)] === o.room))); }   // 사람이 숨어 있는 곳 근처에는 처음부터 없다                       // 불 켜진 연구소 안   // 아래층일수록 많다. 사감실에는 반드시 둘
   }
+  if (IN.safe) S.zf[F] = S.zf[F].filter(z => z.who || !IN.safe[Math.floor(z.x) + Math.floor(z.y) * IN.w]);
   zoms = S.zf[F]; for (const z of zoms) { z.st = 'idle'; z.dir = z.dir || 0; z.step = 0; z.stun = 0; z.cd = 0; z.mem = 0; z.wt = 1 + Math.random() * 3; z.bt = 0; z.ht = 0; }
 }
 function noise(x, y, r, show) {                         // 소리: 벽 너머로는 절반쯤만 간다
@@ -2827,25 +2835,28 @@ function die(why) {
     S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.bagM = 0; S.bagOff = 0; bagSet(null, true); started = false; openCreator(true);                 // 다음 학생도 이름과 특성을 직접 정한다
   });
 }
+let wasSafe = false;
 function zomTick(dt) {
   if (atkCd > 0) atkCd -= dt; if (hitT > 0) hitT -= dt;
   if (karaT > 0) { const b = Math.floor(karaT / 1.5); karaT -= dt; if (Math.floor(karaT / 1.5) !== b) noise(karaP[0], karaP[1], 22, true); }   // 노래방 반주: 층 전체를 끌어모으는 미끼
   for (let i = fx.length - 1; i >= 0; i--) { fx[i].t += dt; if (fx[i].t > 0.7) fx.splice(i, 1); }
-  flowT -= dt; if (flowT <= 0 || !flow) { flowT = 0.3; flow = bfs(Math.floor(pl.x), Math.floor(pl.y)); }
-  const w = IN.w, mask = S.inv.indexOf('mask') >= 0;
+  flowT -= dt; if (flowT <= 0 || !flow) { flowT = 0.3; flow = bfs(Math.floor(pl.x), Math.floor(pl.y), 1); }
+  const w = IN.w, mask = S.inv.indexOf('mask') >= 0, SF = IN.safe, psafe = !!(SF && SF[Math.floor(pl.x) + Math.floor(pl.y) * w]);
+  if (psafe !== wasSafe) { wasSafe = psafe; if (psafe) toast('안전지대다. 감염자는 이 선 안으로 못 들어온다.', 2600); }
   if (has('rhin')) { sneezeT -= dt; if (sneezeT <= 0) { sneezeT = 50 + Math.random() * 90; noise(pl.x, pl.y, 4.5, true); toast('재채기가 터졌다.', 1400); } }
   for (const z of zoms) {
     if (z.at > 0) z.at -= dt; if (z.hb > 0) z.hb -= dt;
     if (z.stun > 0) { z.stun -= dt; z.wu = 0; continue; } if (z.cd > 0) z.cd -= dt;
-    const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = d < 10 && losT(z.x, z.y, pl.x, pl.y);
+    const d = Math.hypot(z.x - pl.x, z.y - pl.y), see = !psafe && d < 10 && losT(z.x, z.y, pl.x, pl.y);
+    if (psafe) { z.wu = 0; if (z.st === 'chase') { z.st = 'idle'; z.mem = 0; z.wt = 0.5 + Math.random(); } }   // 안전지대에 들어가면 쫓던 것도 놓친다
     if (z.wu > 0) { z.wu -= dt; if (z.wu <= 0) zHit(z, d); continue; }
     if (z.st === 'chase' && d < 13) { z.gt = (z.gt || 1 + Math.random() * 3) - dt; if (z.gt <= 0) { z.gt = 3 + Math.random() * 5; sfx('groan', clamp(1.3 - d / 11, 0.15, 1)); } }
     if (see) { z.st = 'chase'; z.mem = 6; if (d < 1.8) S.inf = Math.min(100, S.inf + (mask ? 0.25 : 1.2) * dt); }   // 가까이서 기침을 맞으면 감염도가 오른다
     else if (z.st === 'chase') { z.mem -= dt; if (z.mem <= 0) z.st = 'idle'; }
     let F = null, sp = 0;
     if (z.st === 'chase') { F = flow; sp = 2.5; }
-    else if (z.st === 'inv') { if (!zf.has(z)) zf.set(z, bfs(z.tx, z.ty)); F = zf.get(z); sp = 1.5; }
-    else { z.wt -= dt; if (z.wt <= 0) { z.wt = 3 + Math.random() * 5; z.tx = Math.floor(z.x) + ((Math.random() * 5) | 0) - 2; z.ty = Math.floor(z.y) + ((Math.random() * 5) | 0) - 2; if (!solidIn(z.tx, z.ty) && IN.room[z.ty * w + z.tx] !== 'home') { z.st = 'inv'; zf.delete(z); z.slow = 1; } } continue; }
+    else if (z.st === 'inv') { if (!zf.has(z)) zf.set(z, bfs(z.tx, z.ty, 1)); F = zf.get(z); sp = 1.5; }
+    else { z.wt -= dt; if (z.wt <= 0) { z.wt = 3 + Math.random() * 5; z.tx = Math.floor(z.x) + ((Math.random() * 5) | 0) - 2; z.ty = Math.floor(z.y) + ((Math.random() * 5) | 0) - 2; if (!solidIn(z.tx, z.ty) && IN.room[z.ty * w + z.tx] !== 'home' && !(SF && SF[z.ty * w + z.tx])) { z.st = 'inv'; zf.delete(z); z.slow = 1; } } continue; }
     const cx = Math.floor(z.x), cy = Math.floor(z.y), here = F[cx + cy * w];
     if (z.st === 'chase' && d < 0.8) {                    // 붙었다: 할퀴거나 문다
       if (z.cd <= 0) zWind(z);
@@ -2860,11 +2871,11 @@ function zomTick(dt) {
     for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = F[cx + ax + (cy + ay) * w]; if (v >= 0 && v < bd) { bd = v; bx2 = cx + ax; by2 = cy + ay; } }
     let gx = bx2 + 0.5, gy = by2 + 0.5; if (here === 0 && z.st === 'chase') { gx = pl.x; gy = pl.y; }
     let dx = gx - z.x, dy = gy - z.y; const l = Math.hypot(dx, dy); if (l < 0.02) continue; dx /= l; dy /= l;
-    const v = (z.slow ? 0.7 : sp) * dt; z.x += dx * Math.min(v, l); z.y += dy * Math.min(v, l); z.step += v / 1.6 * Math.PI * 2;
+    const v = (z.slow ? 0.7 : sp) * dt, zx = z.x + dx * Math.min(v, l), zy = z.y + dy * Math.min(v, l); if (SF && SF[Math.floor(zx) + Math.floor(zy) * w]) { z.st = 'idle'; z.wt = 1; continue; } z.x = zx; z.y = zy; z.step += v / 1.6 * Math.PI * 2;
     z.dir = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
     if (!see && d < (has('band') ? 14 : 9)) { z.ht -= dt; if (z.ht <= 0) { z.ht = 0.9; fx.push({ x: z.x, y: z.y, r: 0.7, t: 0, a: 0.35 }); } }   // 보이지 않아도 발소리는 들린다
   }
-  for (let i = 0; i < zoms.length; i++) for (let j = i + 1; j < zoms.length; j++) { const a = zoms[i], b = zoms[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy); if (l < 0.5 && l > 0.01) { const p = (0.5 - l) / 2; if (!solidIn(Math.floor(b.x + dx / l * p), Math.floor(b.y + dy / l * p))) { b.x += dx / l * p; b.y += dy / l * p; } } }
+  for (let i = 0; i < zoms.length; i++) for (let j = i + 1; j < zoms.length; j++) { const a = zoms[i], b = zoms[j], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy); if (l < 0.5 && l > 0.01) { const p = (0.5 - l) / 2; const qx = Math.floor(b.x + dx / l * p), qy = Math.floor(b.y + dy / l * p); if (!solidIn(qx, qy) && !(IN.safe && IN.safe[qx + qy * IN.w])) { b.x += dx / l * p; b.y += dy / l * p; } } }
 }
 function drawZomsAt(d) {
   if (hold) { const f = frontTile(); hold.x = f[0]; hold.y = f[1]; if (f[0] + f[1] === d) { g.globalAlpha = 0.8; drawFur(hold); g.globalAlpha = 1; } }

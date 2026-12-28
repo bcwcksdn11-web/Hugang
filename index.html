@@ -357,20 +357,23 @@ button.pr p{font-weight:600}
 </div>
 
 <style>
-#start{position:fixed;inset:0;z-index:10;background:var(--paper);display:flex;align-items:center;justify-content:center;padding:28px}
-#start .in{max-width:680px;width:100%;display:flex;align-items:center;gap:48px}
-#start .tl{flex:0 0 auto}
-#start .tr{flex:1;min-width:0}
-#titlea{position:static;display:block;width:216px;height:144px;margin-bottom:14px;border:1px solid var(--ink);border-radius:6px;box-shadow:5px 5px 0 rgba(34,38,43,.16);image-rendering:pixelated}
-#start h1{margin:0;font-size:56px;font-weight:800;letter-spacing:-3px;line-height:1}
-#start .when{margin:10px 0 0;font-size:15px;font-weight:600}
-#start p{margin:12px 0 0;font-size:14px;line-height:1.6;color:var(--sub);word-break:keep-all}
-#start ul{margin:0;padding:0;list-style:none;font-size:14px;line-height:1.9;border-top:1px solid var(--line)}
-#start li{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
-#start li span{color:var(--sub)}
-#go{margin-top:16px;width:100%;height:52px;border:0;border-radius:4px;background:var(--ink);color:var(--paper);font:700 16px Pretendard,sans-serif}
-#go:disabled{background:#9aa0a6}
-#start small{display:block;margin-top:12px;font-size:11px;color:var(--sub)}
+#start{position:fixed;inset:0;z-index:10;background:#dfe6e3;overflow:hidden}
+#titlebg{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:50% 60%;image-rendering:pixelated;image-rendering:crisp-edges}
+#start h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+#start .tchip{position:absolute;left:calc(18px + var(--il,0px));top:16px;padding:5px 10px;background:var(--paper);border:1px solid var(--ink);box-shadow:3px 3px 0 rgba(34,38,43,.28);font-size:12px;font-weight:700;letter-spacing:-.2px}
+#start .tded{position:absolute;left:calc(24px + var(--il,0px));bottom:42px;padding:4px 16px 5px;background:#efe3bd;box-shadow:1px 2px 0 rgba(34,38,43,.22);transform:rotate(-2.5deg);font-size:13px;font-weight:700;color:#3a3226}
+#start .tver{position:absolute;left:calc(18px + var(--il,0px));bottom:12px;padding:2px 7px;background:rgba(244,241,234,.86);font-size:10.5px;color:#3a3f46}
+#start .tver small{font-size:10px;color:var(--sub)}
+#start .tact{position:absolute;right:22px;bottom:16px;width:236px;display:flex;flex-direction:column;gap:9px}
+#go{width:100%;height:52px;border:2px solid var(--ink);border-radius:0;background:#b3241c;color:#fff;font:800 17px Pretendard,sans-serif;box-shadow:4px 4px 0 var(--ink)}
+#go:disabled{background:#a7aaa8;color:#f4f1ea}
+#go:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(--ink)}
+#howb{align-self:flex-end;height:30px;padding:0 12px;border:1px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);font:600 12px Pretendard,sans-serif;box-shadow:2px 2px 0 rgba(34,38,43,.3)}
+#how{position:absolute;right:22px;bottom:16px;width:320px;padding:12px 16px 14px;background:var(--paper);border:2px solid var(--ink);box-shadow:5px 5px 0 rgba(34,38,43,.3);display:none;z-index:2}
+#how ul{margin:0;padding:0;list-style:none;font-size:13px;line-height:2}
+#how li{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}
+#how li span{color:var(--sub)}
+#howx{margin-top:10px;width:100%;height:36px;border:1px solid var(--ink);border-radius:0;background:var(--ink);color:var(--paper);font:700 13px Pretendard,sans-serif}
 </style>
 <style>
 #sheet{position:fixed;top:0;right:0;bottom:0;width:min(460px,58%);z-index:4;background:var(--paper);border-left:1px solid var(--ink);display:none;flex-direction:column}
@@ -449,7 +452,7 @@ button.pr p{font-weight:600}
 #introf{position:absolute;left:28px;right:28px;bottom:28px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--sub)}
 #skip{border:1px solid var(--line);background:none;border-radius:4px;padding:8px 12px;font:600 12px Pretendard,sans-serif;color:var(--sub)}
 #fade{position:fixed;inset:0;z-index:8;background:var(--paper);display:none;align-items:center;justify-content:center;padding:28px;text-align:center;font-size:16px;font-weight:600;line-height:1.6;word-break:keep-all;opacity:0;transition:opacity .4s}
-#go2{display:none;margin-top:8px;width:100%;height:46px;border:1px solid var(--line);border-radius:4px;background:none;color:var(--ink);font:600 14px Pretendard,sans-serif}
+#go2{display:none;width:100%;height:40px;border:2px solid var(--ink);border-radius:0;background:var(--paper);color:var(--ink);font:700 14px Pretendard,sans-serif;box-shadow:3px 3px 0 var(--ink)}
 </style>
 <div id="sheet">
   <header><b>가방</b><span id="cap"><i id="capf"></i></span><span id="wt"></span><button id="sheetx">닫기</button></header>
@@ -464,8 +467,15 @@ button.pr p{font-weight:600}
 <style>
 /* 캐릭터 만들기: 왼쪽은 미리보기, 오른쪽은 고르는 칸 */
 #cc{position:fixed;inset:0;z-index:11;background:var(--paper);display:none}
-#cc .ccl{position:absolute;left:0;top:0;bottom:0;width:36%;background:#e4e0d6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
-#ccv{position:static;width:144px;height:240px;flex:0 0 auto;image-rendering:pixelated}
+#cc .ccl{position:absolute;left:0;top:0;bottom:0;width:36%;background:#d9cfbb;background-image:linear-gradient(90deg,rgba(34,38,43,.06) 1px,transparent 1px),linear-gradient(rgba(34,38,43,.06) 1px,transparent 1px);background-size:24px 24px;display:flex;align-items:center;justify-content:center}
+#cc .idc{position:relative;width:min(210px,82%);background:var(--paper);border:2px solid var(--ink);box-shadow:5px 5px 0 rgba(34,38,43,.28);transform:rotate(-2deg);display:flex;flex-direction:column;align-items:center;padding-bottom:10px}
+#cc .idc::before{content:"";position:absolute;top:-13px;left:50%;width:34px;height:13px;margin-left:-17px;background:#b3241c;border:2px solid var(--ink);border-bottom:0}
+#cc .idh{align-self:stretch;display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:6px 10px;background:#2f5f9a;color:#fff;border-bottom:2px solid var(--ink)}
+#cc .idh b{font-size:14px;font-weight:800}
+#cc .idh span{font-size:9.5px;font-weight:600;opacity:.9;white-space:nowrap}
+#cc .idp{margin:8px 0 2px;width:132px;height:176px;background:#dfe6e3;border:1px solid var(--line);overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
+#cc .idb{margin-top:7px;width:78%;height:14px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 3px,var(--ink) 3px 4px,transparent 4px 7px,var(--ink) 7px 10px,transparent 10px 12px)}
+#ccv{position:static;width:120px;height:200px;flex:0 0 auto;image-rendering:pixelated;margin-bottom:-18px}
 #ccname{font-size:20px;font-weight:800;letter-spacing:-.5px}
 #ccmajor{font-size:12px;color:var(--sub)}
 #cc .ccr{position:absolute;left:36%;right:0;top:0;bottom:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;padding:12px 26px 14px 22px}
@@ -514,7 +524,7 @@ button.pr p{font-weight:600}
 #ccgo{margin-top:10px;width:100%;height:44px;border:0;border-radius:4px;background:var(--ink);color:var(--paper);font:700 15px Pretendard,sans-serif;position:sticky;bottom:0;box-shadow:0 0 0 14px var(--paper)}
 </style>
 <div id="cc">
-  <div class="ccl"><canvas id="ccv"></canvas><div id="ccname"></div><div id="ccmajor"></div></div>
+  <div class="ccl"><div class="idc"><div class="idh"><b>학생증</b><span>산기대 · TIP 생활관 912호</span></div><div class="idp"><canvas id="ccv"></canvas></div><div id="ccname"></div><div id="ccmajor"></div><div class="idb"></div></div></div>
   <div class="ccr">
     <h2>캐릭터 만들기</h2>
     <label class="f"><span>닉네임</span><input id="nick" maxlength="8" placeholder="8자까지" autocomplete="off"></label>
@@ -525,15 +535,18 @@ button.pr p{font-weight:600}
     <button id="ccgo">이 학생으로 시작</button>
   </div>
 </div>
-<div id="start"><div class="in">
-  <div class="tl">
-    <canvas id="titlea"></canvas>
-    <h1>휴강</h1>
-    <div class="when">2021년 3월, 시흥 정왕동</div>
-    <p>사전 빌드 0.37. 가로 화면 전용입니다.</p>
-    <small id="credit2"></small>
+<div id="start">
+  <canvas id="titlebg"></canvas>
+  <div class="tchip">2021년 3월 2일 화요일 · 시흥 정왕동</div>
+  <h1>휴강</h1>
+  <div class="tded">for 꼬슬냄새</div>
+  <div class="tver"><span>사전 빌드 0.38 · 가로 화면 전용</span> <small id="credit2"></small></div>
+  <div class="tact">
+    <button id="go" disabled>지도를 불러오는 중</button>
+    <button id="go2">새 게임 (처음부터)</button>
+    <button id="howb" type="button">조작법</button>
   </div>
-  <div class="tr">
+  <div id="how">
     <ul>
       <li>이동 <span>왼쪽 스틱 · WASD</span></li>
       <li>공격 <span>오른쪽 아래 빨간 버튼 · Space</span></li>
@@ -541,13 +554,12 @@ button.pr p{font-weight:600}
       <li>달리기와 가방 <span>공격 버튼 위 · Shift, I</span></li>
       <li>확대와 축소 <span>두 손가락 벌리기 · 휠</span></li>
     </ul>
-    <button id="go" disabled>지도를 불러오는 중</button>
-    <button id="go2">새 게임 (처음부터)</button>
+    <button id="howx" type="button">닫기</button>
   </div>
-</div></div>
+</div>
 
 </div>
 
-<script src="game.js?v=0.37"></script>
+<script src="game.js?v=0.38"></script>
 </body>
 </html>

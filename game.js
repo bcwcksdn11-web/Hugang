@@ -75,6 +75,7 @@ function auOn() {
     const n = AU.c.sampleRate, b = AU.c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; AU.nb = b;
   }
   if (AU.c.state !== 'running') { try { const pr = AU.c.resume(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { /* 다음 손가락에 다시 */ } }   // suspended, interrupted 둘 다
+  smpLoad(); bgmInit(); bgmKick();
   if (!AU.un) { try { const s = AU.c.createBufferSource(); s.buffer = AU.c.createBuffer(1, 1, 22050); s.connect(AU.c.destination); s.start(0); if (AU.c.state === 'running') AU.un = 1; } catch (e) { /* 무시 */ } }
   return AU.c;
 }
@@ -94,6 +95,45 @@ function hiss(dur, vol, f0, f1, at, kind, q) {
   s.connect(f); f.connect(gn); gn.connect(AU.out); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.03);
 }
 const rnd = () => Math.random();
+/* 녹음한 효과음(snd/)과 배경음악(bgm/). 파일을 아직 못 받았거나 못 풀면 아래 합성음이 대신 난다 */
+const SMP = {}, SNAMES = 'zgroan1 zgroan2 zgroan3 zgroan4 zgroan5 zsnarl1 zsnarl2 zscream1 zscream2 zroar zbite1 zbite2 zbite3 bodyfall1 bodyfall2 hitblunt1 hitblunt2 hitblunt3 hitmetal1 hitmetal2 hitblade1 hitblade2 swing1 swing2 shove1 shove2 hurt1 hurt2 hurt3 door doorlock rummage1 rummage2 zipper paper eat1 eat2 drink tape drag pry glass shutter knock stairs pour coin hammer sharpen lighter pistol gasgun taser chainsaw bow nailgun generator carstart caralarm carcrash horn firecracker heli poweroff radio sneeze karaoke train'.split(' ');
+function smpLoad() {
+  const c = AU.c; if (AU.ld || !c) return; AU.ld = 1; let i = 0;
+  const next = () => { if (i >= SNAMES.length) return; const n = SNAMES[i++]; fetch('snd/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => new Promise((ok, no) => c.decodeAudioData(b, ok, no))).then(buf => { SMP[n] = buf; }).catch(() => {}).then(next); };
+  next(); next(); next();
+}
+function smp(L, vol, at) {
+  const c = AU.c; if (!c) return false; const n = typeof L === 'string' ? L : L[(Math.random() * L.length) | 0], b = SMP[n]; if (!b) return false;
+  const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = vol; s.connect(g); g.connect(AU.out); s.start(c.currentTime + (at || 0)); return true;
+}
+const BGM = { el: {}, g: {}, want: 'calm', hold: 0, vol: { calm: 0.5, night: 0.55, chase: 0.5 } };
+function bgmInit() {
+  const c = AU.c; if (BGM.init || !c) return; BGM.init = 1;
+  for (const k of ['calm', 'night', 'chase']) {
+    const a = new Audio(); a.src = 'bgm/' + k + '.mp3'; a.loop = true; a.preload = 'none'; BGM.el[k] = a;
+    try { const src = c.createMediaElementSource(a), g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(c.destination); BGM.g[k] = g; } catch (e) { a.volume = 0; }   // 못 엮으면 볼륨으로 줄인다
+  }
+}
+function bgmKick() {                                    // 손가락이 닿은 순간에만 재생을 시작할 수 있다(아이폰)
+  if (!BGM.init || OPT.bgm === 0 || !OPT.snd || document.hidden) return; const a = BGM.el[BGM.want]; if (a && a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => {}); }
+}
+function bgmPick() {
+  if (!started || typeof S === 'undefined') return 'calm';
+  const Z = S.scene === 'world' ? wz : zoms; let n = 0; for (const z of Z) if (z.st === 'chase' && Math.hypot(z.x - pl.x, z.y - pl.y) < 13) n += (zkOf(z) ? 2 : 1);
+  if (n >= 3) BGM.hold = 9; return BGM.hold > 0 ? 'chase' : SKY.dark > 0.45 ? 'night' : 'calm';
+}
+function bgmTick(dt) {
+  if (!BGM.init) return; if (BGM.hold > 0) BGM.hold -= dt; BGM.pt = (BGM.pt || 0) - dt; if (BGM.pt <= 0) { BGM.pt = 0.5; BGM.want = bgmPick(); }
+  const on = OPT.bgm !== 0 && OPT.snd;
+  for (const k in BGM.el) {
+    const a = BGM.el[k], g = BGM.g[k], tg = on && k === BGM.want ? BGM.vol[k] : 0, cur = g ? g.gain.value : a.volume, sp = (tg > cur ? (k === 'chase' ? 1.2 : 0.35) : 0.4) * dt;
+    const nv = Math.abs(tg - cur) <= sp ? tg : cur + Math.sign(tg - cur) * sp; if (g) g.gain.value = nv; else { try { a.volume = nv; } catch (e) { /* 아이폰은 못 바꾼다 */ } }
+    if (tg > 0 && a.paused && a.kt !== 1) { a.kt = 1; const p = a.play(); if (p && p.then) p.then(() => { a.kt = 0; }, () => { a.kt = 2; setTimeout(() => { a.kt = 0; }, 1500); }); else a.kt = 0; }
+    if (tg === 0 && nv === 0 && !a.paused) a.pause();
+    if (tg > 0 && !a.paused && !BGM.pre && a.currentTime > 4) { BGM.pre = 1; for (const q in BGM.el) if (q !== k) { BGM.el[q].preload = 'auto'; try { BGM.el[q].load(); } catch (e) { /* 무시 */ } } }
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const k in BGM.el) BGM.el[k].pause(); });
 const SFX = {
   step: v => { hiss(0.045, 0.09 * v, 750 + rnd() * 250, 260, 0, 'lowpass'); tone('sine', 95, 60, 0.04, 0.05 * v); },
   swing: () => hiss(0.17, 0.24, 500, 2600, 0, 'bandpass', 1.5),
@@ -138,6 +178,48 @@ const SFX = {
   bang: () => { hiss(0.12, 0.5, 3000, 600); tone('square', 200, 80, 0.1, 0.2); },
   call: () => { tone('sine', 440, 440, 0.4, 0.1); tone('sine', 480, 480, 0.4, 0.1); tone('sine', 440, 440, 0.4, 0.1, 0.9); tone('sine', 480, 480, 0.4, 0.1, 0.9); },
 };
+Object.assign(SFX, {
+  scream: () => { tone('sawtooth', 620, 380, 0.9, 0.2, 0, 2400); hiss(0.8, 0.12, 2400, 1200); },
+  roar: () => { tone('sawtooth', 90, 55, 0.9, 0.3, 0, 400); hiss(0.7, 0.15, 400, 200, 0, 'lowpass'); },
+  gas: () => hiss(0.7, 0.4, 5000, 2500, 0, 'highpass'),
+  taser: () => { for (let i = 0; i < 8; i++) tone('square', 1800, 900, 0.03, 0.1, i * 0.05); },
+  saw: () => { tone('sawtooth', 140, 210, 0.5, 0.25, 0, 1200); hiss(0.5, 0.2, 1800, 900); },
+  bow: () => { tone('triangle', 300, 120, 0.08, 0.25); hiss(0.2, 0.15, 3000, 5000); },
+  lighter: () => { hiss(0.04, 0.3, 5000, 3000); hiss(0.25, 0.08, 1200, 800, 0.08); },
+  gen: v => { for (let k = 0; k < 8; k++) tone('square', 55, 48, 0.09, 0.1 * v, k * 0.11, 300); },
+  coin: () => { tone('triangle', 2200, 2200, 0.05, 0.15); tone('sine', 140, 70, 0.15, 0.4, 0.5); },
+  paper: () => hiss(0.18, 0.18, 3500, 6000, 0, 'highpass'),
+  tape: () => hiss(0.5, 0.25, 2500, 4500, 0, 'bandpass', 3),
+  hammer: () => { for (let i = 0; i < 3; i++) { tone('square', 300, 120, 0.05, 0.25, i * 0.35); hiss(0.04, 0.3, 3000, 1000, i * 0.35); } },
+  sharpen: () => { for (let i = 0; i < 3; i++) hiss(0.28, 0.2, 5000, 7000, i * 0.4, 'bandpass', 4); },
+  heli: () => { for (let i = 0; i < 28; i++) hiss(0.07, 0.12 * Math.sin(Math.PI * i / 28), 180, 90, i * 0.11, 'lowpass'); },
+  poweroff: () => tone('sawtooth', 220, 40, 1.1, 0.15, 0, 600),
+  radio: () => hiss(1.4, 0.12, 2500, 3500, 0, 'bandpass', 0.7),
+  fire: () => { for (let i = 0; i < 9; i++) { const t = i * 0.28 + rnd() * 0.15; hiss(0.06, 0.5, 3000, 500, t); tone('square', 180, 60, 0.05, 0.2, t); } },
+  sneeze: () => { hiss(0.12, 0.3, 1500, 3500); hiss(0.2, 0.4, 3500, 1200, 0.14); },
+  zip: () => hiss(0.3, 0.15, 2500, 5000, 0, 'bandpass', 5),
+  karaoke: () => { [523, 659, 784, 659, 523, 587, 698, 587].forEach((f, i) => tone('square', f, f, 0.2, 0.08, i * 0.22, 2000)); },
+  train: () => { tone('sawtooth', 60, 110, 3, 0.12, 0, 500); hiss(3, 0.1, 300, 900, 0, 'lowpass'); },
+  knock: () => { for (let i = 0; i < 3; i++) tone('sine', 120, 60, 0.09, 0.5, i * 0.22); },
+  caralarm: () => { for (let i = 0; i < 6; i++) tone('square', i % 2 ? 660 : 880, i % 2 ? 660 : 880, 0.16, 0.14, i * 0.18); },
+});
+const SMAP = {   // 효과음 이름 → [녹음 파일들, 크기]
+  groan: [['zgroan1', 'zgroan2', 'zgroan3', 'zgroan4', 'zgroan5'], 0.5], snarl: [['zsnarl1', 'zsnarl2'], 0.55], scream: [['zscream1', 'zscream2'], 0.75], roar: ['zroar', 0.75],
+  bite: [['zbite1', 'zbite2', 'zbite3'], 0.9], kill: [['bodyfall1', 'bodyfall2'], 0.8], die: [['bodyfall1', 'bodyfall2'], 0.9], hurt: [['hurt1', 'hurt2', 'hurt3'], 0.55],
+  hitWood: [['hitblunt1', 'hitblunt2', 'hitblunt3'], 0.9], hitMetal: [['hitmetal1', 'hitmetal2'], 0.7], hitBlade: [['hitblade1', 'hitblade2'], 0.7], swing: [['swing1', 'swing2'], 0.4], shove: [['shove1', 'shove2'], 0.8],
+  door: ['door', 0.6], locked: ['doorlock', 0.7], open: [['rummage1', 'rummage2'], 0.5], zip: ['zipper', 0.6], paper: ['paper', 0.7], eat: [['eat1', 'eat2'], 0.7], drink: ['drink', 0.7], tape: ['tape', 0.5],
+  drag: ['drag', 0.6], brk: ['pry', 0.6], glass: ['glass', 0.7], shutter: ['shutter', 0.8], knock: ['knock', 0.7], stairs: ['stairs', 0.8], pour: ['pour', 0.8], coin: ['coin', 0.6],
+  hammer: ['hammer', 0.6], sharpen: ['sharpen', 0.6], lighter: ['lighter', 0.9], shot: ['pistol', 0.9], gas: ['gasgun', 0.7], taser: ['taser', 0.5], saw: ['chainsaw', 0.6], bow: ['bow', 0.6], nail: ['nailgun', 0.6],
+  gen: ['generator', 0.5], starter: ['carstart', 0.6], caralarm: ['caralarm', 0.6], crash: ['carcrash', 0.7], horn: ['horn', 0.5], fire: ['firecracker', 0.9], heli: ['heli', 0.7], poweroff: ['poweroff', 0.35],
+  radio: ['radio', 0.3], sneeze: ['sneeze', 0.7], karaoke: ['karaoke', 0.8], train: ['train', 0.7],
+};
+for (const k in SMAP) { const syn = SFX[k], L = SMAP[k][0], vol = SMAP[k][1]; SFX[k] = v => { if (!smp(L, vol * Math.min(1.3, v)) && syn) syn(v); }; }
+/* 화면에 뜨는 문구에 맞춰 나는 소리: 행동마다 일일이 걸지 않고 여기서 한 번에 */
+const TSND = [[/재채기/, 'sneeze'], [/동전을 넣었다/, 'coin'], [/헬기 소리/, 'heli'], [/^정전/, 'poweroff'], [/라디오에서/, 'radio'], [/폭죽을 던졌다/, 'fire'], [/양초를 켜서|불을 붙였다/, 'lighter'],
+  [/기록을 주웠다/, 'paper'], [/감았다|수건을 찢어서|파스를 붙였다|금 간 데를 붙였다/, 'tape'], [/못을 박았다|대걸레 자루에 칼을/, 'hammer'], [/날을 갈았다|날을 줄로 세웠다|바이스에 물려서 폈다|조이고 다듬었다/, 'sharpen'],
+  [/반주가 쩌렁쩌렁/, 'karaoke'], [/경보기가 울/, 'caralarm'], [/빈 페트병에 물을 받았다/, 'pour'], [/발전기를 돌렸다|발전기가 돈다/, 'starter'], [/창이 깨졌다|유리를 깼다/, 'glass'],
+  [/문짝을 젖혔다|자물쇠가 떨어졌다|잠금이 풀렸다/, 'brk'], [/안전지대다/, 'ui']];
+let tsndT = 0;
 function sfx(k, v) { if (!OPT.snd || !AU.c || AU.c.state !== 'running') return; const f = SFX[k]; if (f) try { f(v == null ? 1 : v); } catch (e) { /* 소리는 실패해도 게임에 지장 없다 */ } }
 /* 조사: 받침에 따라 고른다 */
 const jong = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : /[lmnLMN013678]$/.test(w) ? 4 : 0; };
@@ -664,16 +746,16 @@ const ZSTORY = {
   fire: { who: '소방관', k: 'fire', room: 'firest', p: 1, hp: 210, drop: ['axe', 'firekey', 'elight', 'n:zs_fire', 'sample'], log: '소방서 차고에서 소방관을 쓰러뜨렸다. 방화복을 입은 채였다.' },
   nurse: { who: '간호사', k: 'nurse', room: 'clinic', p: 0.6, hp: 100, drop: ['painkiller', 'band', 'betadine', 'bpmed', 'n:zs_nurse', 'sample'], log: '의원 접수대에서 간호사를 쓰러뜨렸다.' },
   prof: { who: '사무라이 교수', k: 'prof', room: 'prof', p: 1, hp: 180, drop: ['profkey', 'cancoffee', 'n:zs_prof', 'sample'], log: '연구실에서 교수님을 쓰러뜨렸다. 주머니에 진열장 열쇠가 있었다.' },
-  trainer: { who: '헬스 트레이너', k: 'brute', room: 'gym', p: 0.35, hp: 260, drop: ['protein', 'protein', 'dumbbell', 'trpants', 'n:zs_tr', 'sample'], log: '헬스장에서 트레이너를 쓰러뜨렸다. 오래 걸렸다.' },
-  drunk: { who: '취객', k: 'drunk', room: 'bar', p: 0.35, hp: 90, drop: ['soju', 'lighter', 'coins', 'cigar', 'n:zs_drunk'], log: '술집에서 취객을 쓰러뜨렸다. 폰 화면이 아직 켜져 있었다.' },
+  trainer: { who: '헬스 트레이너', k: 'brute', room: 'gym', p: 0.35, hp: 260, drop: ['protein', 'protein', 'dumbbell', 'trpants', 'n:zs_tr', 'sample'], log: '헬스장에서 트레이너를 쓰러뜨렸다. 덩치가 커서 여러 번 쳐야 했다.' },
+  drunk: { who: '취객', k: 'drunk', room: 'bar', p: 0.35, hp: 90, drop: ['soju', 'lighter', 'coins', 'cigar', 'n:zs_drunk'], log: '술집에서 취객을 쓰러뜨렸다. 폰을 떨어뜨렸다.' },
   pcman: { who: 'PC방 손님', k: 'pcman', room: 'pc', p: 0.4, hp: 90, drop: ['edrink', 'cupramen', 'earbuds', 'usb', 'n:zs_pc'], log: 'PC방에서 손님을 쓰러뜨렸다. 모니터에 채팅창이 떠 있었다.' },
   mech: { who: '정비사', k: 'mech', room: 'garage', p: 0.8, hp: 130, drop: ['crowbar', 'wrench', 'jerry0', 'n:zs_mech', 'sample'], log: '정비소에서 정비사를 쓰러뜨렸다. 빠루를 쥐고 있었다.' },
   sabum: { who: '검도 사범', k: 'sabum', room: 'dojo', p: 0.4, hp: 170, drop: ['bokken', 'gloves', 'n:zs_sabum', 'sample'], log: '검도관에서 사범을 쓰러뜨렸다. 도복 차림이었다.' },
   courier: { who: '택배기사', k: 'courier', room: 'parcel', p: 1, hp: 110, drop: ['cutter', 'tape', 'tape', 'box', 'coins', 'n:zs_courier'], log: '택배실에서 택배기사를 쓰러뜨렸다.' },
-  cashier: { who: '마트 캐셔', k: 'nurse', room: 'emcheck', p: 1, hp: 100, drop: ['coins', 'coins', 'coins', 'shopbag', 'choco', 'n:zs_cashier'], log: '계산대에서 캐셔를 쓰러뜨렸다. 조끼에 이름표가 달려 있었다.' },
-  taster: { who: '시식 코너 직원', k: 'courier', room: 'emproc', p: 1, hp: 100, drop: ['ham', 'tuna', 'chopsticks', 'papercup', 'n:zs_taste'], log: '가공식품 코너에서 시식 직원을 쓰러뜨렸다. 이쑤시개를 쥐고 있었다.' },
-  mascot: { who: '인형탈 알바', k: 'mascot', hp: 280, drop: ['coins', 'coins', 'water5', 'n:zs_mascot'], log: '49블럭에서 인형탈 알바를 쓰러뜨렸다. 탈은 끝까지 안 벗겨졌다.' },
-  rider: { who: '배달 라이더', k: 'rider', hp: 110, drop: ['helmet', 'chicken', 'cola', 'n:zs_rider'], log: '호텔 앞에서 배달 라이더를 쓰러뜨렸다. 배달 가방이 그대로 있었다.' },
+  cashier: { who: '마트 캐셔', k: 'nurse', room: 'emcheck', p: 1, hp: 100, drop: ['coins', 'coins', 'coins', 'shopbag', 'choco', 'n:zs_cashier'], log: '계산대에서 마트 캐셔를 쓰러뜨렸다.' },
+  taster: { who: '시식 코너 직원', k: 'courier', room: 'emproc', p: 1, hp: 100, drop: ['ham', 'tuna', 'chopsticks', 'papercup', 'n:zs_taste'], log: '가공식품 코너에서 시식 직원을 쓰러뜨렸다.' },
+  mascot: { who: '인형탈 알바', k: 'mascot', hp: 280, drop: ['coins', 'coins', 'water5', 'n:zs_mascot'], log: '49블럭에서 인형탈 알바를 쓰러뜨렸다. 탈이 두꺼워서 오래 걸렸다.' },
+  rider: { who: '배달 라이더', k: 'rider', hp: 110, drop: ['helmet', 'chicken', 'cola', 'n:zs_rider'], log: '호텔 앞에서 배달 라이더를 쓰러뜨렸다. 배달 가방에 음식이 들어 있다.' },
 };
 /* 손에 든 것의 생김새: [분류, 자루 색, 머리 색] */
 let PACK = [0.075, 0.2];
@@ -1111,7 +1193,7 @@ tuna|참치 통조림|식량|0.15|따개 없이 열린다. 오래 간다.
 ham|햄 통조림|식량|0.34|짜고 든든하다. 오래 간다.
 kimbap|삼각김밥|식량|0.11|유통기한이 오늘까지다.
 dosirak|편의점 도시락|식량|0.4|하루 이틀이면 상한다.
-snack|과자|식량|0.09|배는 안 차지만 기분은 낫다.
+snack|과자|식량|0.09|배는 별로 안 찬다.
 choco|초코바|식량|0.05|작고 열량이 높다.
 ebar|에너지바|식량|0.05|한 끼를 미룰 수 있다.
 cereal|시리얼|식량|0.5|우유가 없어도 먹을 만하다.
@@ -1126,7 +1208,7 @@ jelly|젤리|식량|0.07|당이 떨어질 때 좋다.
 chicken|닭가슴살 팩|식량|0.12|냉장 보관이 필요하다.
 mandu|냉동만두|식량|0.7|녹으면 금방 상한다.
 coffeemix|믹스커피 묶음|식량|0.24|스무 개쯤 남았다.
-protein|단백질 보충제|식량|1.0|물에 타 먹는다. 누군가 꽤 아꼈을 것이다.
+protein|단백질 보충제|식량|1.0|물에 타 먹는다. 배가 꽤 찬다.
 water5|생수 500ml|음료|0.5|들고 다니기 좋다.
 water2|생수 2L|음료|2.0|무겁지만 이틀은 버틴다.
 ion|이온음료|음료|0.5|땀을 많이 흘렸을 때 좋다.
@@ -1134,8 +1216,8 @@ cancoffee|캔커피|음료|0.2|잠을 조금 미룰 수 있다.
 edrink|에너지드링크|음료|0.25|잠을 미루는 대신 나중에 더 피곤하다.
 milk|우유|음료|0.5|냉장고가 꺼지면 하루를 못 간다.
 cola|콜라|음료|0.5|당과 카페인.
-beer|캔맥주|음료|0.36|반입 금지 품목이었다. 이제 뭐라 할 사람이 없다.
-soju|소주|음료|0.5|반입 금지 품목이었다. 소독에는 도수가 모자라다.
+beer|캔맥주|음료|0.36|마시면 목은 축인다. 취한다.
+soju|소주|음료|0.5|마시면 취한다. 소독용으로는 못 쓴다.
 pet|빈 페트병|음료|0.03|정수기에서 물을 받아 둘 수 있다.
 band|밴드|의약|0.02|긁힌 상처에 붙인다.
 bandage|압박붕대|의약|0.05|피를 멎게 하고 삔 곳을 고정한다.
@@ -1144,8 +1226,8 @@ painkiller|해열진통제|의약|0.03|열과 통증을 가라앉힌다.
 coldmed|감기약|의약|0.03|기침 소리를 줄여 준다.
 digest|소화제|의약|0.03|상한 것을 먹었을 때 조금 도움이 된다.
 pas|파스|의약|0.04|근육통에 붙인다.
-mask|마스크|의약|0.01|2021년에는 어디에나 있다.
-sanitizer|손소독제|의약|0.1|건물 입구마다 놓여 있던 것이다.
+mask|마스크|의약|0.01|코로나 때문에 다들 갖고 다닌다.
+sanitizer|손소독제|의약|0.1|손을 닦는다. 임시 치료제 재료로도 쓴다.
 wipes|물티슈|의약|0.25|물 없이 닦을 수 있다.
 thermo|체온계|의약|0.05|열이 나는지 확인한다.
 ointment|상처 연고|의약|0.02|작은 상처가 덧나지 않게 한다.
@@ -1154,28 +1236,28 @@ cutter|커터칼|도구|0.04|상자를 뜯고 천을 자른다. 무기로는 못
 scissors|가위|도구|0.08|천과 테이프를 자른다.
 driver|드라이버 세트|도구|0.3|문고리와 가구를 분해한다.
 multitap|멀티탭|도구|0.4|전기가 살아 있는 동안은 쓸모가 있다.
-lighter|라이터|도구|0.02|반입 금지 품목이었다. 불을 붙인다.
+lighter|라이터|도구|0.02|불을 붙인다. 양초나 불쏘시개에 쓴다.
 flash|손전등|도구|0.2|건전지가 들어 있다.
 battery|건전지|도구|0.1|손전등과 라디오에 쓴다.
 candle|양초|도구|0.1|라이터로 불을 붙여서 내려놓는다. 여섯 시간쯤 탄다.
 katana|진검|무기|1.1|교수 연구실 진열장에 있던 칼. 날이 서 있다. 가볍고 빠르고 잘 안 무뎌진다.
 bow|컴파운드 보우|무기|1.6|양궁부 대회용 활. 소리가 거의 안 난다. 화살이 있어야 한다.
 arrow|화살|무기|0.05|컴파운드 보우에 건다.
-chainsaw|엔진톱|무기|4.5|조경용. 뭐든 썰지만 동네가 다 듣는다.
+chainsaw|엔진톱|무기|4.5|조경용. 아주 세지만 소리가 멀리까지 들린다.
 bokken|목검|무기|0.6|검도부가 쓰던 것. 손에 잘 붙는다.
 sickle|낫|무기|0.4|풀 베던 것. 날이 휘어 있어서 걸어 당긴다.
-pickaxe|곡괭이|무기|2.4|무겁고 느리다. 맞으면 끝이다.
+pickaxe|곡괭이|무기|2.4|무겁고 느리다. 대신 아주 세다.
 cleaver|중식도|무기|0.5|중국집 주방에서 쓰던 칼. 넓적하고 무겁다.
 lumber|각목|무기|0.8|공사장에서 굴러다니던 것. 몇 번 치면 부러진다.
-nailbat|못 박은 배트|무기|1.0|배트에 못을 박았다. 보기만 해도 아프다.
+nailbat|못 박은 배트|무기|1.0|배트에 못을 박았다. 그냥 배트보다 세다.
 spear|대걸레 창|무기|0.9|대걸레 자루에 칼을 청테이프로 감았다. 한 발 멀리서 찌른다.
 profkey|진열장 열쇠|도구|0.02|꼬리표에 "E동 4층"이라고 적혀 있다.
 halligan|할리건 바|무기|2.2|소방관이 문 딸 때 쓰는 쇠지레. 상가 셔터를 금방 딴다. 맞아도 아프다.
 etool|야전삽|무기|1.1|예비군 연대 캐비닛에 있던 군용 삽. 날이 서 있고 잘 안 망가진다.
 taser|전기충격기|무기|0.3|맞으면 몇 초 굳는다. 스물다섯 번 쓰면 방전된다. 건전지를 넣으면 다시 찬다.
-railhammer|선로 점검 해머|무기|3.8|침목에 못 박던 긴 망치. 느리지만 뭐든 한 방이다.
+railhammer|선로 점검 해머|무기|3.8|침목에 못 박던 긴 망치. 느리지만 아주 세다.
 firekey|구조 장비함 열쇠|도구|0.02|꼬리표에 "차고 장비함"이라고 적혀 있다.
-bpmed|혈압약|의약|0.05|처방받은 사람이 먹는 약. 누가 찾고 있을지도 모른다.
+bpmed|혈압약|의약|0.05|처방받은 사람이 먹는 약. 필요한 사람에게 갖다주면 된다.
 gasgun|가스총|무기|0.6|청원경비가 차던 가스분사기. 맞은 놈과 그 옆에 있는 놈들이 한동안 굳는다. 가스탄이 있어야 한다.
 gasammo|가스탄|무기|0.05|가스총에 넣는다.
 whetstone|숫돌|도구|0.4|손에 든 날붙이를 갈아서 내구를 끝까지 채운다. 세 번 쓰면 닳아 없어진다.
@@ -1191,10 +1273,10 @@ hanger|옷걸이|도구|0.05|펴면 철사가 된다.
 opener|캔따개|도구|0.05|가방에 있으면 통조림을 깔끔하게 따서 더 든든하게 먹는다.
 chopsticks|나무젓가락|도구|0.01|가방에 있으면 라면과 도시락을 제대로 먹는다.
 papercup|종이컵 한 줄|도구|0.1|따라 마시면 덜 흘린다. 가방에 있으면 마실 것이 조금 더 찬다.
-kettle|전기포트|도구|0.9|반입 금지 품목이었다. 전기가 있으면 물을 끓인다.
-burner|휴대용 버너|도구|0.9|반입 금지 품목이었다. 부탄가스가 필요하다.
+kettle|전기포트|도구|0.9|전기가 있으면 물을 끓인다.
+burner|휴대용 버너|도구|0.9|부탄가스를 끼워서 쓴다.
 butane|부탄가스|도구|0.3|버너에 끼운다. 불 가까이 두지 말 것.
-pan|프라이팬|도구|0.8|반입 금지 품목이었다. 휘두를 수도 있다.
+pan|프라이팬|도구|0.8|음식을 익힌다. 휘두를 수도 있다.
 ext|소화기|도구|3.3|불을 끄고, 뿌려서 시야를 가리고, 휘두를 수 있다.
 elight|휴대용 비상조명등|도구|0.4|뽑으면 켜진다. 숙소마다 벽에 달려 있다.
 umbrella|장우산|도구|0.4|비를 막고, 급하면 밀어낼 수 있다.
@@ -1202,14 +1284,14 @@ basket|빨래바구니|도구|0.5|많이 담을 수 있지만 두 손이 묶인�
 detergent|세탁 세제|도구|1.0|바닥에 쏟으면 가까이 온 감염자가 미끄러진다.
 bleach|락스|도구|1.1|뿌리면 냄새가 독해서 쫓아오던 감염자가 십 초쯤 방향을 잃는다. 그 사이에 빠져나간다.
 towel|수건|도구|0.2|닦고, 감고, 찢어서 붕대로 쓴다.
-blanket|이불|도구|1.8|밤에는 이것 없이 못 버틴다.
+blanket|이불|도구|1.8|덮고 눕는다. 누르면 그 자리에서 잔다.
 box|골판지 상자|도구|0.3|뜯어서 불을 붙이면 잠깐 밝다. 라이터가 있어야 한다.
 broom|빗자루|도구|0.5|자루가 길다.
 mop|대걸레|도구|0.8|자루가 길고 단단하다.
-bat|야구방망이|무기|0.9|이 층에서 제일 믿을 만한 물건이다.
-dumbbell|덤벨 5kg|무기|5.0|너무 무겁다. 그래도 단단하다.
-guitar|통기타|무기|2.0|한 번 휘두르면 끝이다. 소리가 크다.
-stand|책상 스탠드|무기|1.1|전기가 있으면 조명, 없으면 둔기.
+bat|야구방망이|무기|0.9|단단하고 오래 쓴다.
+dumbbell|덤벨 5kg|무기|5.0|무거워서 휘두르는 게 느리다.
+guitar|통기타|무기|2.0|한두 번 휘두르면 부서진다. 소리가 크다.
+stand|책상 스탠드|무기|1.1|전기가 있으면 불이 켜진다. 휘두를 수도 있다.
 hoodie|후드티|의류|0.5|얇지만 팔을 가린다.
 jumper|과 점퍼|의류|0.7|두껍고 소매가 질기다.
 padding|패딩|의류|1.0|밤과 새벽에 필요하다. 물리는 것도 조금 막는다.
@@ -1226,27 +1308,27 @@ ecobag|에코백|가방|0.15|가볍고 얇다. 많이는 안 들어간다.
 crossbag|크로스백|가방|0.3|작은 물건을 따로 넣는다.
 carrier|캐리어|가방|3.5|많이 들어가지만 바퀴 소리가 크다.
 shopbag|종이 쇼핑백|가방|0.08|비에 젖으면 찢어진다.
-bookmath|전공서적 (공업수학)|책|1.3|두껍다. 지금은 받침대로나 쓴다.
+bookmath|전공서적 (공업수학)|책|1.3|두껍다. 읽으면 졸려서 바로 잘 수 있다.
 bookcircuit|전공서적 (회로이론)|책|1.2|전기를 다룰 일이 생기면 읽어 둘 만하다.
 bookaid|응급처치 교재|책|0.5|읽어 두면 처치가 빨라진다.
-booktoeic|토익 문제집|책|0.9|불쏘시개로는 훌륭하다.
-novel|소설책|책|0.35|긴 밤을 버티게 해 준다.
+booktoeic|토익 문제집|책|0.9|찢어서 불쏘시개로 쓴다.
+novel|소설책|책|0.35|읽으면 기분이 나아진다.
 note|노트|책|0.2|기록을 남기거나 찢어서 쓴다.
 cookbook|자취 요리책|책|0.5|있는 재료로 먹을 만한 것을 만드는 법.
 phone|스마트폰|전자|0.19|통신은 불안정하다. 손전등과 시계로 쓴다.
 laptop|노트북|전자|1.6|배터리가 남아 있다. 와이파이는 끊겼다.
 earbuds|무선 이어폰|전자|0.05|끼면 주변 소리가 안 들린다.
-speaker|블루투스 스피커|전자|0.5|큰 소리를 낼 수 있다. 어디서 틀지가 중요하다.
-calc|공학용 계산기|전자|0.15|쓸 일이 있을지는 모르겠다.
-usb|USB 메모리|전자|0.01|누군가의 과제가 들어 있다.
+speaker|블루투스 스피커|전자|0.5|큰 소리를 낼 수 있다.
+calc|공학용 계산기|전자|0.15|뜯으면 건전지가 나온다.
+usb|USB 메모리|전자|0.01|노트북에 꽂아서 본다.
 idcard|학생증|잡화|0.01|도서관과 실습실 출입에 썼다.
 cardkey|카드키 (912호)|잡화|0.01|우리 방 문을 연다.
 coins|동전 지갑|잡화|0.1|자판기와 코인 세탁기에 쓴다.
 pen|필기구|잡화|0.03|밑줄 치면서 읽으면 책이 절반 시간에 읽힌다.
 postit|포스트잇|잡화|0.03|지금 있는 곳을 폰 지도에 표시해 둔다.
 mirror|손거울|잡화|0.1|모퉁이 너머를 볼 수 있다.
-cigar|담배|잡화|0.02|반입 금지 품목이었다. 누군가에겐 값진 물건이다.
-boardgame|보드게임|잡화|0.8|버티는 날이 길어지면 필요해진다.
+cigar|담배|잡화|0.02|찾는 사람에게 주면 다른 걸 받을 수 있다.
+boardgame|보드게임|잡화|0.8|한 판 하면 기분이 나아진다.
 earplug|귀마개|잡화|0.01|잠은 잘 오지만 위험하다.
 sample|감염 검체|의약|0.05|쓰러진 감염자에게서 얻었다. 다섯 개와 손소독제가 있으면 임시 치료제를 만들 수 있다.
 golfclub|골프채|무기|0.4|7번 아이언. 길고 단단하다.
@@ -1835,8 +1917,8 @@ function devTick(dm) {                                  // 양초는 타고, 발
       else if (S.scene === 'in' && d.f === S.floor) { S.hp = Math.max(1, S.hp - dm * 12 / 60); if (!fumeT) { fumeT = 1; toast('발전기 매연에 머리가 아프다. 안에서 돌리면 안 된다. 밖에 내놓자.', 4600); } } } }
 }
 function genNoise(dt) {                                 // 도는 발전기는 계속 시끄럽다: 바깥에서는 둘레 감염자가 그쪽으로 모이고, 안에서는 그 층이 다 듣는다
-  genT -= dt; if (genT > 0 || !S.dev) return; genT = 1.6;
-  for (const d of S.dev) { if (d.k !== 'gen' || !d.on || !devHere(d)) continue; const dd = Math.hypot(d.x - pl.x, d.y - pl.y); if (dd < 60) sfx('engine', clamp(1.1 - dd / 55, 0.12, 0.9));
+  genT -= dt; if (genT > 0 || !S.dev) return; genT = 3.7;
+  for (const d of S.dev) { if (d.k !== 'gen' || !d.on || !devHere(d)) continue; const dd = Math.hypot(d.x - pl.x, d.y - pl.y); if (dd < 60) sfx('gen', clamp(1.1 - dd / 55, 0.12, 0.9));
     if (S.scene === 'world') { if (!LURE || LURE.q) LURE = { x: d.x, y: d.y, t: 2.4, q: 1, s: 0 }; } else noise(d.x, d.y, 8); }
 }
 function devUse(d) {
@@ -1878,37 +1960,37 @@ function styleReal() {
   const bi = (n, fl) => { const i = M.blds.findIndex(q => q.n === n); return i >= 0 ? 'b' + i + '_' + fl : 'none'; };   // 소문 쪽지와 그 쪽지가 가리키는 곳
   Object.assign(NOTES, {
     rk0: ['생존 팁 (에타 캡처)', '자유게시판에 올라온 것들 모음\n· 배트에 못 박으려면 망치가 있어야 됨. 못을 누르면 됨\n· 대걸레 + 칼 + 청테이프 = 창. 청테이프를 누르면 됨\n· 계산기 뜯으면 건전지 나옴\n· 토익책은 불쏘시개로 좋음. 라이터 필요\n· 공업수학 책 읽으면 안 졸려도 잠 옴. 진짜임\n· 응급처치 교재 한 번 읽어 두면 약이 더 잘 들음\n· 자판기는 전기만 들어오면 동전으로 됨\n· 담요 있으면 침대 없어도 잠\n· 무기 다 닳아 가면 박스테이프나 청테이프 감으면 좀 더 씀\n· 락스 뿌리면 쫓아오던 애들이 냄새 때문에 놓침. 세제 쏟으면 미끄러짐\n· 포스트잇 붙이면 폰 지도에 표시됨\n· 날붙이는 숫돌로 갈면 내구 끝까지 참. 숫돌 하나로 세 번\n· 나무 무기는 목공풀\n· 철물점, 카센터, 실습실에 있는 바이스 작업대에서는 뭐든 끝까지 손봄. 30분 걸림\n· 엔진톱은 휘발유 말통, 전기충격기는 건전지', 9, 'study', 'books', 0],
-    rk1: ['독서실 책상 낙서', 'E동 4층 끝 방 교수님 별명이 사무라이인 거 앎?\n일본에서 박사 하고 왔는데 연구실 진열장에 진짜 칼 있음. 면담 갔다가 봄. 모형 아니고 날 서 있음.\n ㄴ 그거 허가 받은 거라던데\n ㄴ 진열장 열쇠는 E동 1층 조교 책상에 있음. 청소할 때 봄\n ㄴ 이 시국에 그게 왜 궁금한데\n ㄴ 이 시국이니까 궁금하지', 9, 'study', 'sdesk', 1],
+    rk1: ['독서실 책상 낙서', 'E동 4층 끝 방 교수님 별명이 사무라이인 거 앎?\n일본에서 박사 하고 왔는데 연구실 진열장에 진짜 칼 있음. 면담 갔다가 봄. 모형 아니고 날 서 있음.\n ㄴ 그거 허가 받은 거라던데\n ㄴ 진열장 열쇠는 E동 1층 조교 책상에 있음. 청소할 때 봄', 9, 'study', 'sdesk', 1],
     rk2: ['양궁 동아리 모집 공고', "양궁 동아리 '과녁' 신입 모집\n장비는 체육관 2층 장비실 캐비닛에 있습니다. 대회용 컴파운드 보우 2대, 화살 넉넉함.\n캐비닛 번호는 학생회관 3층 동아리방 책상에 적어 둡니다. 제발 좀 외우세요.", 8, 'study', 'sdesk', 0],
     rk2b: ['동아리방 메모', '캐비닛 0312\n(개강일. 또 까먹으면 회비 두 배)\n\n3/2 연습 취소. 체육관 문 닫는다고 함.', bi('학생회관', 3), 'club', 'desk', 0],
     rk3: ['시설관리 인수인계', '조경 반장님 전달 사항\n작년 태풍 때 산 엔진톱은 종합교육관 1층 시설관리실 공구 선반에 둠.\n기름은 조금 들어 있음. 소리가 커서 수업 시간엔 쓰지 말 것.\n체인 날 조심.', 1, 'office', 'desk', 1],
   });
   Object.assign(NOTES, {
     rk4: ['창업동아리 책상 메모', '소방 동아리 형이 그러는데 소방서 차고 구조 장비함에 문 따는 쇠지레가 있대. 할리건이라고 부름.\n상가 셔터 자물쇠가 그걸로는 몇 초면 딴다고 함. 빠루보다 빠름.\n장비함은 잠겨 있고 열쇠는 1층 상황실 책상.\n정왕동 시흥소방서. 지도에 나옴.', 3, 'startup', 'desk', 0],
-    rk5: ['복학생 낙서', '대학본부 1층 예비군 연대 캐비닛에 야전삽 있음. 작년 훈련 끝나고 내가 닦아서 넣음.\n군용이라 날 서 있고 웬만해선 안 망가짐.\n ㄴ 캐비닛 잠겨 있잖아\n ㄴ 빠루로 젖히면 됨. 이제 누가 뭐라 함', 7, 'study', 'sdesk', 1],
+    rk5: ['복학생 낙서', '대학본부 1층 예비군 연대 캐비닛에 야전삽 있음. 작년 훈련 끝나고 내가 닦아서 넣음.\n군용이라 날 서 있고 웬만해선 안 망가짐.\n ㄴ 캐비닛 잠겨 있잖아\n ㄴ 빠루로 젖히면 열림', 7, 'study', 'sdesk', 1],
     rk6: ['계산대 밑 쪽지', '엘리시움 야간 알바한테 받은 거.\n프런트 금고 번호 0421. 사장님이 진상 손님 대비용으로 넣어 둔 전기충격기 있음. 건전지 넣는 거.\n급하면 꺼내 쓰라고 했음.', 'cv', 'cvs', 'gond', 0],
-    rk7: ['철도 동아리 메모', '정왕역 기계실 장비함에 선로 점검 해머 있음. 견학 때 봄.\n자루가 길어서 두 손으로 휘두름. 침목 못 박던 거라 무겁고 느린데 맞으면 끝.\n기계실은 대합실 안쪽.', 2, 'study', 'sdesk', 1],
+    rk7: ['철도 동아리 메모', '정왕역 기계실 장비함에 선로 점검 해머 있음. 견학 때 봄.\n자루가 길어서 두 손으로 휘두름. 침목에 못 박는 망치라서 무겁고 휘두르는 게 느림. 대신 한 번만 맞아도 크게 다침.\n기계실은 대합실 안쪽.', 2, 'study', 'sdesk', 1],
   });
   Object.assign(NOTES, {
     n49a: ['매점 계산대 메모', '3/2 심야 3회차 중단. 관객 9명 2관에 대기.\n비상구는 안에서만 열림. 밖에서 두드려도 열지 말 것.\n옥상 열쇠는 매니저가 가지고 있음. 빨간 락카는 간판 보수함.', 'b733_1', 'cinema', 'register', 0],
     n49b: ['프런트 장부', '502호 2박 → 연장. 카드 결제 안 됨. 그냥 계시라고 함.\n배달 음식은 프런트에 맡기라고 안내함. 아직 아무것도 안 옴.\n5층 복도 등 나감. 올라가 보지 않음.', 'b786_1', 'hotel', 'register', 0],
     n49c: ['카페 마감 메모', '3/2 오픈 못 함. 본사 연락 안 됨.\n위층 PC방 알바가 내려와서 우유랑 빵을 가져감. 애들 먹인다고 함. 계산은 나중에 하기로.\n냉장고 전기 나가면 우유부터 버릴 것.', 'b771_1', 'cafe2', 'register', 0],
     esc: ['방탈출 힌트 카드', '3번 방 「사라진 조교」\n힌트 1. 조교는 숫자를 싫어했다.\n힌트 2. 그래서 자물쇠 번호를 학번 뒤 네 자리로 해 놨다.\n힌트 3. 학번은 출석부에 있다. 2117.\n\n직원 메모: 힌트 카드에 답을 적어 두지 말 것. 손님들이 5분 만에 나감.', 'x', '', '', 0],
-    zs_cashier: ['계산대 메모', '3/1 마감조. 20시 이후 손님 급증. 생수랑 라면만 카트째로 나감.\n21:30 3번 계산대 손님이 줄 선 사람을 물었음. 보안팀 호출.\n22:00 점장님 방송: 정문 셔터 내립니다. 직원은 4층 생활관으로.\n나는 정산이 안 맞아서 못 올라갔다. 2,300원이 빈다.', 'x', '', '', 0],
-    zs_taste: ['시식 일지', '3/1 만두 시식 420개. 반응 좋음.\n손님 한 분이 시식을 안 드시고 내 손을 보심. 계속 보심.\n마감 방송 나왔는데 그분이 아직 계심. 불판을 못 끄겠다.', 'x', '', '', 0],
+    zs_cashier: ['계산대 메모', '3/1 마감조. 20시 이후 손님 급증. 생수랑 라면만 카트째로 나감.\n21:30 3번 계산대 손님이 줄 선 사람을 물었음. 보안팀 호출.\n22:00 점장님 방송: 정문 셔터 내립니다. 직원은 4층 생활관으로.\n나는 계산대 정산을 하느라 아직 못 올라갔음.', 'x', '', '', 0],
+    zs_taste: ['시식 일지', '3/1 만두 시식 420개. 반응 좋음.\n손님 한 분이 시식은 안 드시고 계속 옆에 서 계심. 말을 걸어도 대답을 안 함.\n마감 방송이 나왔는데도 안 가셔서 보안팀을 불렀음.', 'x', '', '', 0],
     em1: ['고객센터 근무일지', '3/1 22:10 정문·주차장 셔터 내림. 매장 안에 손님 30명쯤 남음.\n3/1 23:00 4층 생활관으로 올려 보냄. 캠핑 코너에 발전기랑 랜턴 있어서 거기 모여 있기로.\n3/2 01:40 3층 식품관 냉장고 전기는 아직 들어옴. 계산대 쪽에 몇 명이 돌아다님. 직원인지 모르겠음.\n3/2 04:00 4층에서 비명. 올라가 보지 못함.', 'b733_3', 'emcs', 'counter', 0],
-    zs_guard: ['청원경비 근무수첩', '3/1 21:40 셔터 내림. 지점장님 퇴근. 교대자가 안 와서 내가 남음.\n3/2 02:10 ATM 코너에 사람 셋이 문 두드림. 규정상 못 열어 줌.\n3/2 02:30 열어 줌. 규정은 내일 생각하기로 함.\n3/2 04:00 한 명이 열이 남. 가스총은 사람한테 쏘는 게 아니라고 배웠는데.', 'x', '', '', 0],
+    zs_guard: ['청원경비 근무수첩', '3/1 21:40 셔터 내림. 지점장님 퇴근. 교대자가 안 와서 내가 남음.\n3/2 02:10 ATM 코너에 사람 셋이 문 두드림. 규정상 못 열어 줌.\n3/2 02:30 계속 두드려서 열어 줌. 지점장님께 문자로 보고함.\n3/2 04:00 그중 한 명이 열이 많이 남. 가스총은 허리에 차고 있음.', 'x', '', '', 0],
     zs_fire: ['출동 수첩', '3/2 01:15 정왕동 원룸 화재 신고 출동. 불은 없었음. 신고자가 문 안에서 긁는 소리만 냄.\n3/2 03:40 복귀. 대원 둘이 물림. 구급대 연락 안 됨.\n장비함 열쇠는 내가 차고 있음. 상황실 서랍에 하나 더 있음.', 'x', '', '', 0],
-    zs_nurse: ['접수대 메모', '발열 환자 대기 23명. 원장님은 새벽에 집에 가심.\n해열제는 약장 둘째 칸. 혈압약 찾는 어르신이 많아서 주머니에 따로 챙겨 둠.\n나도 열이 나는 것 같다. 체온계가 고장 난 거였으면 좋겠다.', 'x', '', '', 0],
-    zs_prof: ['연구실 일지', '3/1 개강 준비. 진열장 유리 닦음. 조교가 또 진짜냐고 물어봄. 진짜다.\n3/2 휴강 공지 올림. 학생 둘이 연구실로 피해 옴. 한 명이 물려 있었음.\n칼을 꺼낼까 했는데 열쇠를 못 돌리겠다. 손이 떨려서.\n20년을 닦기만 했지 휘둘러 본 적은 없다.', 'x', '', '', 0],
-    zs_tr: ['PT 일정표', '3/2 06:00 김OO 회원 → 안 옴\n07:00 박OO 회원 → 안 옴\n08:00 회원 한 분이 뛰어 들어옴. 러닝머신 얘기 아님. 진짜 뛰어 들어옴.\n오늘 하체 하는 날이었는데.', 'x', '', '', 0],
+    zs_nurse: ['접수대 메모', '발열 환자 대기 23명. 원장님은 새벽에 집에 가심.\n해열제는 약장 둘째 칸. 혈압약 찾는 어르신이 많아서 주머니에 따로 챙겨 둠.\n나도 아까부터 열이 남. 37.9도.', 'x', '', '', 0],
+    zs_prof: ['연구실 일지', '3/1 개강 준비. 진열장 유리 닦음. 조교가 진짜 칼이냐고 물어서 진짜라고 함.\n3/2 휴강 공지 올림. 학생 둘이 연구실로 피해 옴. 한 명이 물려 있었음.\n진열장 칼을 꺼낼까 하다가 그만둠. 진열장 열쇠는 주머니에 넣어 둠.', 'x', '', '', 0],
+    zs_tr: ['PT 일정표', '3/2 06:00 김OO 회원 → 안 옴\n07:00 박OO 회원 → 안 옴\n08:00 처음 보는 사람이 뛰어 들어와서 회원을 물었음. 119에 전화했는데 안 받음.', 'x', '', '', 0],
     zs_drunk: ['폰 화면 (카톡)', '[나] 2차 간다 먼저 자\n[나] 여기 사람들 싸운다ㅋㅋ\n[나] 아니 진짜 문다 사람을\n[나] 택시가 안 잡혀\n[여보] 어디야\n[여보] 전화 좀 받아', 'x', '', '', 0],
     zs_pc: ['모니터에 뜬 채팅', '[팀] 미드 뭐 함\n[팀] ㅈㅅ 옆자리 사람 쓰러짐\n[팀] 119 부르고 옴\n[팀] 일어났는데 좀 이상함\n[팀] 탈주 ㅈㅅ 진짜 미안', 'x', '', '', 0],
-    zs_mech: ['작업 지시서', '3/1 그랜저 엔진오일, 타이어 위치 교환 → 완료\n3/2 차주 안 옴. 전화도 안 받음. 리프트에 올린 채로 둠.\n말통에 받아 놓은 기름은 랙 옆.\n퇴근하려는데 셔터 앞에 누가 서 있다. 손님은 아닌 것 같다.', 'x', '', '', 0],
-    zs_sabum: ['도장 출석부', '초등부 12명 중 3명 출석. 부모님들이 데리러 옴.\n한 아버지가 애를 안고 들어왔는데 팔을 물려 있었음.\n죽도로는 안 되더라. 목검으로도 안 됐다.', 'x', '', '', 0],
+    zs_mech: ['작업 지시서', '3/1 그랜저 엔진오일, 타이어 위치 교환 → 완료\n3/2 차주 안 옴. 전화도 안 받음. 리프트에 올린 채로 둠.\n말통에 받아 놓은 기름은 랙 옆.\n퇴근하려는데 셔터 앞에 사람이 서 있음. 불러도 대답을 안 함.', 'x', '', '', 0],
+    zs_sabum: ['도장 출석부', '초등부 12명 중 3명 출석. 부모님들이 데리러 옴.\n한 아버지가 애를 안고 들어왔는데 팔을 물려 있었음.\n죽도로 밀어냈는데 계속 달려듦. 목검으로 쳐도 안 멈춤.', 'x', '', '', 0],
     zs_courier: ['배송 앱 화면', '오늘 물량 312개. 완료 41개.\nTIP 생활관 택배실 87개 하차 완료.\n고객 메모: 문 앞에 놔 주세요 ×40\n고객 메모: 초인종 누르지 마세요. 밖에 뭐가 있어요', 'x', '', '', 0],
-    zs_mascot: ['전단지 뒷면 메모', '오픈 이벤트 인형탈 알바. 일당 8만.\n탈을 쓰면 앞이 잘 안 보임. 사람들이 뛰어다니길래 이벤트인 줄 알았음.\n누가 다리를 물었는데 탈이 두꺼워서 안 들어감.\n이거 벗으면 안 될 것 같다.', 'x', '', '', 0],
-    zs_rider: ['배달 앱 화면', '픽업 완료: 맥도날드\n배달지: 호텔 엘리시움 502호\n요청사항: 문 두드리지 말고 문자 주세요. 복도에 이상한 사람이 있어요.\n배달 완료를 못 눌렀다.', 'x', '', '', 0],
+    zs_mascot: ['전단지 뒷면 메모', '오픈 이벤트 인형탈 알바. 일당 8만.\n탈을 쓰면 앞이 잘 안 보임. 사람들이 뛰어다니길래 이벤트인 줄 알았음.\n누가 다리를 물었는데 탈이 두꺼워서 이가 안 들어감.\n그래서 탈을 안 벗고 있음.', 'x', '', '', 0],
+    zs_rider: ['배달 앱 화면', '픽업 완료: 맥도날드\n배달지: 호텔 엘리시움 502호\n요청사항: 문 두드리지 말고 문자 주세요. 복도에 이상한 사람이 있어요.\n상태: 배달 중', 'x', '', '', 0],
   });
   Object.assign(NKIND, { zs_cashier: 'memo', zs_taste: 'ledger', em1: 'ledger', n49a: 'memo', n49b: 'ledger', n49c: 'memo', esc: 'notice', zs_guard: 'ledger', zs_fire: 'ledger', zs_nurse: 'memo', zs_prof: 'ruled', zs_tr: 'ledger', zs_drunk: 'screen', zs_pc: 'screen', zs_mech: 'ledger', zs_sabum: 'ledger', zs_courier: 'screen', zs_mascot: 'memo', zs_rider: 'screen', rk4: 'memo', rk5: 'memo', rk6: 'memo', rk7: 'memo', rk0: 'screen', rk1: 'memo', rk2: 'notice', rk2b: 'memo', rk3: 'ledger' });
   const SAL = '#cf9a84', SAL2 = '#d3a28c', PH = '#b06a54', RF = '#b8b0a6', GLG = '#4f9f8c', GLB = '#3f74b4';
@@ -2040,7 +2122,7 @@ const BUNDLE = { marble: 6, nails: 10, ammo38: 6, arrow: 4, gasammo: 3 };
 function shoot(z, rw) {
   if (atkCd > 0) return; const R0 = RANGED[rw], i = S.inv.indexOf(R0[0]); if (i < 0) return;
   S.inv.splice(i, 1); atkCd = R0[3]; const dx = z.x - pl.x, dy = z.y - pl.y, d = Math.hypot(dx, dy), inS = S.scene === 'in';
-  pl.dir = dir8(dx, dy); swing(rw === 'baseball' ? 'throw' : 'gun', rw); sfx(rw === 'pistol' ? 'shot' : rw === 'nailgun' ? 'nail' : rw === 'slingshot' || rw === 'bow' ? 'sling' : 'throw'); shots.push({ x0: pl.x, y0: pl.y, x1: z.x, y1: z.y, t0: performance.now() }); if (!z.mh) z.mh = Math.max(100, z.hp); noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
+  pl.dir = dir8(dx, dy); swing(rw === 'baseball' ? 'throw' : 'gun', rw); sfx(rw === 'pistol' ? 'shot' : rw === 'nailgun' ? 'nail' : rw === 'gasgun' ? 'gas' : rw === 'bow' ? 'bow' : rw === 'slingshot' ? 'sling' : 'throw'); shots.push({ x0: pl.x, y0: pl.y, x1: z.x, y1: z.y, t0: performance.now() }); if (!z.mh) z.mh = Math.max(100, z.hp); noise(pl.x, pl.y, R0[4], true); z.st = 'chase'; z.mem = 8;
   if (Math.random() > (rw === 'pistol' ? 0.92 : 0.96 - d / R0[2] * 0.35)) { toast('빗나갔다.', 900); if (rw === 'baseball' && inS) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']); if (rw === 'bow' && inS && Math.random() < 0.6) addDrop(z.x, z.y, '떨어진 화살', ['arrow']); save(); return; }
   z.hp -= R0[1]; z.hb = 3; z.wu = 0; marks.push({ x: z.x, y: z.y, t0: performance.now(), txt: '-' + R0[1] }); z.stun = rw === 'gasgun' ? 7 : rw === 'baseball' ? 2.2 : rw === 'pistol' ? 1.2 : 0.5; if (rw === 'gasgun') { for (const o of (inS ? zoms : wz)) if (o !== z && Math.hypot(o.x - z.x, o.y - z.y) < 2.6) { o.stun = Math.max(o.stun || 0, 5); o.wu = 0; } toast('가스가 퍼졌다. 근처에 있던 놈들이 굳었다.', 1600); } if (inS) fx.push({ x: z.x, y: z.y, r: 0.6, t: 0, a: 0.8 });
   if (rw === 'baseball' && inS && z.hp > 0) addDrop(z.x, z.y, '굴러간 야구공', ['baseball']);
@@ -2049,17 +2131,17 @@ function shoot(z, rw) {
 }
 const GNOTE = [
   ['냉장고에 붙은 메모', '엄마 가게 나간다. 밥은 밥솥에 있고 국은 데워 먹어.\n밤에 밖에 시끄러우면 문 열지 말고.'],
-  ['관리사무소 안내문', '3월 2일 새벽부터 엘리베이터 운행을 멈춥니다.\n계단을 이용해 주시고, 복도에서 뛰지 마십시오.\n(아래에 누가 볼펜으로) 뛰지 말래서 안 뛰었는데 쫓아옴'],
+  ['관리사무소 안내문', '3월 2일 새벽부터 엘리베이터 운행을 멈춥니다.\n계단을 이용해 주시고, 복도에서 뛰지 마십시오.\n(아래에 누가 볼펜으로) 계단에 감염자 있음. 3층 밑으로 내려가지 마세요'],
   ['알바 인수인계', '사장님 전화 안 받음. 마감은 하고 갑니다.\n뒷문 자물쇠 고장이라 박스로 막아 뒀어요.\n내일 출근해야 하나요? 답장 좀 주세요.'],
   ['찢어진 과제 표지', '공학설계입문 1주차 과제. 제출일 3월 9일.\n(뒷면에 급하게) 정왕역 쪽 가지 마. 사람 너무 많음.'],
   ['택배 부재중 스티커', '방문했으나 부재중이셔서 경비실에 맡깁니다.\n2021. 3. 1. 오후 4시\n경비실에는 아무도 없다.'],
   ['공장 작업 일지', '야간조 3명 결근. 주간조도 연락 안 됨.\n2호기 금형 교체 미완. 프레스 안전핀 꽂아 둠.\n공구함 열쇠는 작업대 서랍.'],
-  ['학원 칠판 사진을 뽑은 종이', '3월 개강 연기. 보강 일정은 문자로 안내.\n(구석에 아이 글씨) 선생님 어디 갔어요'],
-  ['식당 영수증 뒷면', '외상: 3층 사무실 김치찌개 4, 공기 2.\n월말에 받기. → 못 받을 듯'],
+  ['학원 칠판 사진을 뽑은 종이', '3월 개강 연기. 보강 일정은 문자로 안내.\n학원 차량은 당분간 운행 안 함.'],
+  ['식당 영수증 뒷면', '외상: 3층 사무실 김치찌개 4, 공기 2.\n월말에 받기.'],
   ['교회 주보', '이번 주 모임은 모두 쉽니다.\n식당 쌀과 통조림은 필요한 분이 가져가세요. 문은 열어 둡니다.'],
-  ['포스트잇 여러 장', '1. 물 받아 두기  2. 보조배터리 충전  3. 창문 가리기\n4. 옆집 할머니 확인하기\n4번에 줄이 그어져 있다.'],
-  ['PC방 카운터 메모', '53번 손님 선불 10시간. 어제부터 안 일어남.\n깨우지 말 것. 진짜로.'],
-  ['경비 근무 일지', '02:40 지하주차장 비명 신고. 순찰 나감.\n03:10 복귀. 셔터 내림. 손 물림.\n03:30 좀 누워 있겠음.'],
+  ['포스트잇 여러 장', '1. 물 받아 두기  2. 보조배터리 충전  3. 창문 가리기\n4. 옆집 할머니 확인하기'],
+  ['PC방 카운터 메모', '53번 손님 선불 10시간. 어제부터 안 일어남.\n열이 나는 것 같음. 깨우지 말고 가까이 가지 말 것.'],
+  ['경비 근무 일지', '02:40 지하주차장 비명 신고. 순찰 나감.\n03:10 복귀. 셔터 내림. 손 물림.\n03:30 열이 나서 숙직실에 누움.'],
 ];
 function buildFloor() {
   const w = IN.w, h = IN.h; IN.t = new Uint8Array(w * h).fill(2); IN.room = new Array(w * h).fill(''); IN.o = new Array(w * h).fill(null); IN.list = []; IN.doors = []; IN.labels = []; IN.home = null;
@@ -2379,7 +2461,7 @@ function atkHud() {                                     // 공격 버튼: 든 �
   const D0 = $('atkd'); D0.style.display = d >= 0 ? 'block' : 'none'; if (d >= 0) { D0.firstElementChild.style.width = Math.max(6, d * 100) + '%'; D0.className = d < 0.25 ? 'low' : ''; }
   b.className = aim ? 'rb hot' : 'rb';
 }
-function toast(t, ms) { const e = $('msg'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.opacity = 0, ms || 2200); }
+function toast(t, ms) { { const now = Date.now(); if (now - tsndT > 250) for (const q of TSND) if (q[0].test(t)) { tsndT = now; sfx(q[1]); break; } } const e = $('msg'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.opacity = 0, ms || 2200); }
 function act() {
   if (busy > 0 && busyKey) return cancelBusy();
   if (!target || busy || sheetOpen) return; const T = target;
@@ -2389,7 +2471,7 @@ function act() {
     const tool = PRY.find(hasI) || null, b = T.locked;
     if (!tool) return toast('셔터에 자물쇠가 걸려 있다. 빠루나 도끼가 있으면 딸 수 있다.', 3200);
     toast(ITEMS[tool].n + '로 자물쇠를 딴다. 소리가 크게 난다.', 2800); noise(pl.x, pl.y, 30, true); sfx('shutter');
-    startBusy(tool === 'halligan' ? 4 : tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 오래 닫혀 있던 가게다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
+    startBusy(tool === 'halligan' ? 4 : tool === 'crowbar' ? 9 : 13, () => { noise(pl.x, pl.y, 30, true); sfx('shutter'); if (!S.br) S.br = {}; S.br[b.i] = 1; b.closed = false; toast('셔터가 올라갔다. 이제 들어갈 수 있다.', 2600); logAdd('잠긴 상가 셔터를 땄다.'); save(); }, 'lock' + b.i, '자물쇠 따는 중');
     return;
   }
   if (T.o && T.o.lock && !(S.ul && S.ul[T.o.id])) { const lk = T.o.lock, code = lk.slice(0, 2) === 'n:', pt = lk === 'pry' ? PRY.find(hasI) : null, ok = code ? S.notes[lk.slice(2)] : lk === 'pry' ? pt : S.inv.indexOf(lk) >= 0, U = S.ul || (S.ul = {});
@@ -2521,7 +2603,7 @@ const USES = {
   bookmath: () => { S.fl.drowsy = 1; passTime(20); used('세 쪽 읽었는데 눈이 감긴다. 지금은 기력이 남아 있어도 잘 수 있다.'); },
   booktoeic: i => kindle(i, 50, '몇 장 찢어서 불을 붙였다. 한 시간도 못 간다.'),
   novel: () => { if (!daily('nvd')) return used('오늘은 더 안 읽힌다.'); passTime(40); S.fatigue = clamp100(S.fatigue + 6); used('몇 장 읽으니 좀 살 것 같다.'); },
-  boardgame: () => { if (!daily('bgd')) return used('오늘은 한 판 했다.'); passTime(40); S.fatigue = clamp100(S.fatigue + 5); used('혼자 주사위를 굴렸다. 넷이 하면 더 재밌을 텐데.'); },
+  boardgame: () => { if (!daily('bgd')) return used('오늘은 한 판 했다.'); passTime(40); S.fatigue = clamp100(S.fatigue + 5); used('혼자서 한 판 했다. 기분이 좀 나아졌다.'); },
   earbuds: () => { if (!daily('ebd')) return used('배터리를 아껴야 한다.'); passTime(10); S.fatigue = clamp100(S.fatigue + 4); used('노래 두 곡을 들었다.'); },
   calc: i => { S.inv[i] = 'battery'; sfx('equip'); scanInv(); used('계산기를 뜯어서 건전지를 뺐다.'); },
   laptop: () => { if (!powerHere() && !hasI('powerbank')) return used('배터리가 없다. 전기가 들어오는 데서 켜거나 보조배터리가 있어야 한다.'); rumor(); },
@@ -2677,7 +2759,7 @@ function renderSheet() {
   $('hint').textContent = hasC ? '누르면 옮깁니다. 길게 누르면 뭔지 나옵니다.' : sel ? '' : '물건을 누르면 뭔지 나옵니다.'; $('hint').style.display = $('hint').textContent ? 'block' : 'none';
 }
 function openSheet(o) {
-  if (o && o.label === '역무실 책상' && S.notes.r4 && !S.fl.memo) { const i = S.inv.indexOf('n:r4'); if (i >= 0) { S.inv.splice(i, 1); lootOf(o).push('n:r4'); } S.fl.memo = 1; toast('어린이집 알림장을 책상 위에 펴 놨다. 누가 보면 좋겠다.', 3800); logAdd('역무실 책상에 어린이집 알림장을 두고 왔다.'); }
+  if (o && o.label === '역무실 책상' && S.notes.r4 && !S.fl.memo) { const i = S.inv.indexOf('n:r4'); if (i >= 0) { S.inv.splice(i, 1); lootOf(o).push('n:r4'); } S.fl.memo = 1; toast('어린이집 알림장을 책상 위에 펴 놨다.', 3800); logAdd('역무실 책상에 어린이집 알림장을 두고 왔다.'); }
   sheetObj = o; sheetOpen = true; sel = null; $('desc').textContent = ''; $('dpic').style.display = 'none'; $('dnm').textContent = ''; $('dchips').textContent = ''; $('sheet').style.display = 'flex'; $('sbody').scrollTop = 0; renderSheet(); }
 function closeSheet() { sheetOpen = false; sheetObj = null; $('sheet').style.display = 'none'; save(); }
 $('sheetx').addEventListener('click', closeSheet);
@@ -2686,7 +2768,7 @@ $('sleepb').addEventListener('click', sleep);
 press($('vit'), () => { if (started) { sfx('ui'); toggleStat(); } });
 $('stx').addEventListener('click', toggleStat);
 $('stat').addEventListener('click', e => { if (e.target === $('stat')) toggleStat(); });
-press($('bag'), () => { if (started && !busy) { sfx('ui'); sheetOpen ? closeSheet() : openSheet(null); } });
+press($('bag'), () => { if (started && !busy) { sfx(sheetOpen ? 'ui' : 'zip'); sheetOpen ? closeSheet() : openSheet(null); } });
 $('dropb').addEventListener('click', () => { if (sel) dropItem(sel); });
 $('takeall').addEventListener('click', () => { sfx('pick'); const L = lootOf(sheetObj); let left = false; for (const id of L.slice()) { if (invWeight() + ITEMS[id].w > carry()) { left = true; continue; } L.splice(L.indexOf(id), 1); S.inv.push(id); } renderSheet(); if (left) $('desc').textContent = '무거워서 일부는 두고 왔다.'; });
 press($('act'), () => act());
@@ -3053,24 +3135,24 @@ const NOTES = {
   amb: ['구급 활동 일지', '3/1 환자 11명 이송. 전부 고열, 기침, 물린 자국.\n물리고 반나절이면 열이 남. 하루면 말을 못 알아들음.\n해열제를 먹이면 조금 늦춰짐. 낫지는 않음.\n3/2 병원이 문을 닫음. 선별진료소 천막에 약 상자를 두고 옴.', 'x', '', '', 0],
   bus: ['버스 기사 메모', '손님이 차 안에서 쓰러짐. 119가 안 받음.\n다들 내려서 걸어감. 짐을 두고 간 사람이 많음.\n시동 끄고 문 열어 둠. 찾으러 오면 가져가세요.', 'x', '', '', 0],
   truck: ['배송 메모', '정왕 철물: 말통 20개, 호스 10롤 납품 완료.\n시화 공구상사: 수동 펌프 5대 납품 완료.\n오동 편의점: 폭죽 2박스 납품 완료. (여름 물량을 벌써 받는다고 함)\n\n다음 배송지는 못 감. 길이 막힘.', 'x', '', '', 0],
-  rider: ['배달 앱 화면', '마지막 주문 3/1 23:52\n치킨 1, 콜라 1.25L\n요청 사항: "문 앞에 두고 벨 누르지 마세요. 밖에 이상한 사람 있어요."\n\n배달 완료를 못 눌렀다.', 'x', '', '', 0],
+  rider: ['배달 앱 화면', '마지막 주문 3/1 23:52\n치킨 1, 콜라 1.25L\n요청 사항: "문 앞에 두고 벨 누르지 마세요. 밖에 이상한 사람 있어요."\n\n상태: 배달 중', 'x', '', '', 0],
   post: ['선호의 포스트잇', '"랩에서 며칠 못 올라갈 듯. 냉장고 내 칸 건드리지 마라 ㅡㅡ\n급하면 5층 루멘바이오로 와. — 유사뿐"\n\n3월 1일에 쓴 거다.', 9, 'home', 'desk', 0],
   ra: ['9층 공지', '3/1 밤 10시부터 7층 아래로 내려가지 마세요.\n6층부터는 외부인도 드나드는 층입니다. 어제 스포츠플라자에서 누가 쓰러졌대요.\n물은 다목적실 정수기 쓰시고요.\n\n9층 층장', 9, 'lounge', 'counter', 0],
   share: ['냉장고에 붙은 종이', '먹을 거 여기 모아서 같이 나눠 먹어요!\n\n(다른 글씨) 누가 다 가져감\n(또 다른 글씨) 812호가 들고 가는 거 봄', 8, 'lounge', 'fridge', 0],
   bar: ['7층 회의록', '안건: 계단 막을지 말지\n찬성 11 / 반대 4\n\n- 밑에서 누가 올라오려고 하면? → 결론 못 냄\n- 책상이랑 캐비닛은 705, 706호에서 뺌', 7, 'study', 'sdesk', 0],
   kara: ['코인노래방 예약 장부', '3/1 19:00 3번방 4명. 한 명 계속 기침함. 마스크 써 달라니까 짜증 냄\n3/1 21:40 3번방 한 명이 안 나옴. 문 잠겨 있음\n3/1 22:10 사감실 전화함. 안 받음', 6, 'kara', 'counter', 0],
-  lab: ['선호의 실험 노트', '보건소에서 넘어온 검체 40개. 키트가 전부 두 줄 뜬다. 불량인 줄 알고 세 번 다시 함.\n\n검체를 에탄올로 불활화해서 농축하면 항체 반응이 남음. 5개면 1인분.\n낫는 건 아니고 가라앉히는 정도.\n손소독제로도 됨. 방금 내 팔에 놔 봤는데 열이 좀 내림.\n\n근데 더 만들 검체가 없다.', 5, 'lab', 'desk', 4],
-  board: ['화이트보드 옮겨 적은 것', '1. 옥상: 헬기 기다리기. 18층 사람들이 올라가 있음\n2. 지하 식당: 대기소로 쓰던 곳. 가지 말 것\n3. 정왕역: 4호선 열차 한 대 서 있음. 그냥은 안 움직임. 기관사 열쇠, 전기, 선로 필요\n\n3번에 동그라미가 세 개 쳐져 있다.', 4, 'seminar', 'counter', 0],
-  drone: ['드론 촬영 메모', '배터리 한 팩으로 정왕역 왕복 가능.\n역 광장에 사람 많음. 근데 움직임이 이상함.\n승강장에 열차 있음. 문 열려 있음.\n\n두 번째 비행에서 드론 안 돌아옴. 내 30만 원...', 3, 'startup', 'lshelf', 0],
-  cast: ['방송 원고', '"생활관생은 호실에서 대기해 주십시오. 곧 버스가 도착할 예정입니다."\n\n(뒷장에 연필로)\n버스 안 옴. 그냥 그렇게 읽으라고 함.\n두 번째 방송은 못 하겠다.', 2, 'study', 'sdesk', 0],
-  warden: ['사감 일지', '3/2 06:10 로비에서 학생 둘 쓰러짐. 건강지원실로 옮김\n3/2 07:30 건강지원실 문 밖에서 잠금\n3/2 08:05 현관 셔터 내림. 밖에서 들어오는 걸 막는 게 아니라 안에서 못 나가게 하라는 지시였음\n3/2 08:20 마스터키는 보관함에 둠. 필요한 사람이 쓰길', 1, 'office', 'desk', 0],
+  lab: ['선호의 실험 노트', '보건소에서 넘어온 검체 40개. 키트가 전부 두 줄 뜬다. 불량인 줄 알고 세 번 다시 함.\n\n검체를 에탄올로 불활화해서 농축하면 항체 반응이 남음. 5개면 1인분.\n낫는 건 아니고 가라앉히는 정도.\n손소독제로도 됨. 방금 내 팔에 놔 봤는데 열이 좀 내림.\n\n검체를 다 써서 더는 못 만듦.', 5, 'lab', 'desk', 4],
+  board: ['화이트보드 옮겨 적은 것', '1. 옥상: 헬기 기다리기. 18층 사람들이 올라가 있음\n2. 지하 식당: 대기소로 쓰던 곳. 가지 말 것\n3. 정왕역: 4호선 열차 한 대 서 있음. 그냥은 안 움직임. 기관사 열쇠, 전기, 선로 필요\n\n3번에 동그라미가 쳐져 있다.', 4, 'seminar', 'counter', 0],
+  drone: ['드론 촬영 메모', '배터리 한 팩으로 정왕역 왕복 가능.\n역 광장에 사람 많음. 근데 움직임이 이상함.\n승강장에 열차 있음. 문 열려 있음.\n\n두 번째 비행에서 드론이 역 광장 쪽에 떨어짐.', 3, 'startup', 'lshelf', 0],
+  cast: ['방송 원고', '"생활관생은 호실에서 대기해 주십시오. 곧 버스가 도착할 예정입니다."\n\n(뒷장에 연필로)\n버스는 안 온다고 함. 그래도 그렇게 읽으라고 해서 읽음.\n두 번째 방송은 안 하기로 함.', 2, 'study', 'sdesk', 0],
+  warden: ['사감 일지', '3/2 06:10 로비에서 학생 둘 쓰러짐. 건강지원실로 옮김\n3/2 07:30 건강지원실 문 밖에서 잠금\n3/2 08:05 현관 셔터 내림. 안에 있는 사람이 못 나가게 하라는 지시였음\n3/2 08:20 마스터키는 보관함에 둠. 필요한 사람은 쓰세요', 1, 'office', 'desk', 0],
   fever: ['발열 학생 명단', '3/1 20:15 902호 38.9\n3/1 21:00 1104호 39.4\n3/1 23:30 912호 선호 38.2 ("연구소에서 잔다고 함")\n3/2 05:50 (이후 기록 없음)', 1, 'health', 'desk', 0],
-  roof: ['리셉션홀에 남은 쪽지', '방역 헬기가 온다는 방송을 들었다는 사람이 있어서 여기서 기다리는 중.\n창가에 의자 놓고 돌아가면서 하늘 보고 있음.\n\n물은 탕비실에 있는 게 전부. 며칠 갈지 모르겠다.', 18, 'recep', 'counter', 0],
+  roof: ['리셉션홀에 남은 쪽지', '방역 헬기가 온다는 방송을 들었다는 사람이 있어서 여기서 기다리는 중.\n창가에 의자 놓고 돌아가면서 하늘 보고 있음.\n\n물은 탕비실에 있는 게 전부임. 이틀이면 떨어질 것 같음.', 18, 'recep', 'counter', 0],
   mess: ['영양사 메모', '3/2 조식 320인분 준비했는데 배식 전에 격리 통보.\n식당을 임시 대기소로 쓴다고 함. 열 나는 학생들이 계속 내려옴.\n문은 밖에서 잠근다고 해서 나는 주방 뒷문으로 나감.\n\n창고에 쌀이랑 김 남아 있음.', 0, 'mess', 'counter', 0],
   stlog: ['역 운행 일지', '3/2 05:40 4호선 상행 첫차, 정왕역 정차 중 관제에서 대기 지시\n3/2 06:15 전차선 단전. 비상발전기 돌리면 한 편성은 움직임\n3/2 06:30 발전기에 경유 없음. 지난달에 신청했는데 안 옴\n3/2 07:00 기관사가 열쇠 맡기고 화장실 갔는데 안 돌아옴. 열쇠는 열쇠함에 넣어 둠', 'st1', 'soffice', 'desk', 0],
   gas: ['주유소 알바 메모', '사장님 연락 안 됨. 경유 말통 하나는 보관함에 넣어 둠.\n휘발유는 정전되면 펌프가 안 돌아서 못 뽑음.\n저 이제 집에 갑니다. 시급은 계좌로 주세요.', 'gs', 'gasr', 'counter', 0],
   pol: ['지구대 근무 일지', '02:10 정왕시장 앞 소란 신고 3건\n02:40 출동 인원 복귀 안 함\n03:30 무전 응답 없음\n\n장비 보관함은 열어 둠. 필요한 사람 쓰세요.', 'pol', 'police', 'desk', 0],
-  cvn: ['편의점 인수인계', '폐기 시간 지난 삼각김밥은 드셔도 됩니다. 저는 못 본 걸로 할게요.\n밤에 누가 문을 계속 두드려요. 손님은 아닌 것 같아요.\n도시락 발주는 안 넣었습니다. 받을 사람이 없을 것 같아서요.', 'cv', 'cvs', 'register', 0],
+  cvn: ['편의점 인수인계', '폐기 시간 지난 삼각김밥은 드셔도 됩니다.\n밤에 누가 문을 계속 두드려서 잠가 놨어요. 열어 주지 마세요.\n도시락 발주는 안 넣었습니다. 배송 기사님이 연락이 안 돼요.', 'cv', 'cvs', 'register', 0],
   phn: ['의원 접수대 메모', '오늘 발열 환자만 40명 넘음. 해열제 떨어짐.\n원장님이 보건소에 전화했는데 계속 통화 중.\n\n(뒷면) 약품장 열쇠 안 잠갔어요. 필요한 분 가져가세요.', 'ph', 'clinic', 'register', 0],
   r1: ['찢어진 전단', '[시흥시] 임시 대피 열차 운행 안내\n4호선 정왕역 상행 승강장, 3월 2일 06시부터.\n차량은 통제 중입니다. 걸어서 이동하십시오.\n\n(매직으로) 차 다 막힘. 큰길 따라 걸어가는 게 제일 빠름', null],
   r2: ['캐리어 이름표 뒷면', '엄마, 나 역으로 가. 폰이 꺼져서 여기 적어 둠.\n앞에 가는 아저씨가 바닥에 스프레이로 화살표 그리면서 가고 있어.\n주황색 보이면 그게 맞는 길이래.\n\n캐리어는 바퀴 소리 때문에 여기 두고 감.', null],
@@ -3079,16 +3161,16 @@ const NOTES = {
   r5: ['택배 송장', '받는 곳: 정왕역 역무실\n내용물: 비상발전기용 경유 20L\n배송 상태: 지연\n\n(뒤에) 기사님이 못 온다고 함. 급하면 근처 주유소에서 말통으로 받아 가라고 함.', null],
   r6: ['빈 스프레이 통에 감긴 테이프', '화살표 그리던 사람입니다.\n페인트가 여기서 떨어졌습니다. 죄송합니다.\n여기부터는 파란 표지판이랑 고가 선로를 보고 가면 됩니다. 역은 선로 바로 밑이에요.\n\n다들 무사히 타세요.', null],
   sd: ['드론 메모리 카드', '마지막 영상.\n역 광장. 사람들이 서 있는데 아무도 안 움직인다.\n대합실 유리문 안쪽에서 역무원 조끼 입은 사람이 계속 문에 부딪힌다.\n승강장에 열차. 불은 꺼져 있음.\n\n영상은 광장 가로등에 부딪히면서 끝난다.', null],
-  h812: ['812호 문 안쪽 메모', '다 가져온 거 맞음. 미안.\n근데 나눠 먹으면 사흘이고 혼자 먹으면 3주임.\n\n(밑에 작게) 혼자 먹으니까 맛이 없다.\n문은 안 열 거임. 열쇠 있는 사람이 오면 그때는 가져가도 됨.', null],
+  h812: ['812호 문 안쪽 메모', '8층 냉장고에 있던 거 내가 다 가져온 거 맞음. 미안.\n다 같이 나눠 먹으면 사흘이면 끝나서 그랬음.\n문은 안 열 거임. 마스터키 있는 사람이 열고 들어오면 가져가도 됨.', null],
   doyun: ['선호의 휴대폰', '잠금화면에 안 보내진 메시지가 떠 있다.\n\n"야 너네 내려오지 마. 꼭 내려와야 되면 계단으로만 와.\n1층 사감실 열쇠 보관함에 마스터키 있음. 현관 셔터 그걸로 열려.\n냉장고 내 칸에 있는 거 그냥 너네 먹어라."', null],
 };
 GNOTE.forEach((n, i) => { NOTES['g' + (i + 1)] = n; });
 for (const id in NOTES) ITEMS['n:' + id] = { id: 'n:' + id, n: NOTES[id][0], c: '기록', w: 0, d: NOTES[id][1] };
 const FLAVOR = {
-  8: '8층. 복도에 캐리어가 넘어져 있다. 짐 싸다 만 것 같다.', 7: '7층. 바닥에 가구 끈 자국이 계단 쪽으로 나 있다.', 6: '6층. 러닝머신 한 대가 혼자 돌아가고 있다.',
+  8: '8층. 복도에 캐리어가 넘어져 있다. 짐 싸다 만 것 같다.', 7: '7층. 바닥에 가구 끈 자국이 계단 쪽으로 나 있다.', 6: '6층. 러닝머신 한 대가 켜진 채 돌아가고 있다.',
   5: '5층. 복도 안쪽 연구소에 불이 켜져 있다.', 4: '4층. 세미나실 화이트보드에 누가 뭘 잔뜩 적어 놨다.', 3: '3층. 창가에 드론 충전기만 있고 드론은 없다.',
   2: '2층. 방송실 문이 열려 있다. 마이크가 켜져 있다.', 1: '1층 로비. 현관 셔터가 내려와 있다.', 0: '지하. 밥 냄새가 아직 난다. 발소리가 많다.',
-  st1: '정왕역 대합실. 개찰구가 전부 열려 있다. 전광판은 꺼졌다.', st2: '승강장. 열차가 문을 연 채 서 있다.', gs: '주유소 사무실. 계산대 위 라디오에서 잡음만 난다.', pol: '지구대. 무전기가 혼자 지직거린다.', cv: '편의점. 문에 달린 종이 딸랑거렸다.', ph: '의원. 대기실 번호표 기계가 아직 켜져 있다.', mt: '마트. 카트가 통로에 아무렇게나 서 있다.',
+  st1: '정왕역 대합실. 개찰구가 전부 열려 있다. 전광판은 꺼졌다.', st2: '승강장. 열차가 문을 연 채 서 있다.', gs: '주유소 사무실. 계산대 위 라디오에서 잡음만 난다.', pol: '지구대. 무전기에서 잡음이 난다.', cv: '편의점. 문에 달린 종이 딸랑거렸다.', ph: '의원. 대기실 번호표 기계가 아직 켜져 있다.', mt: '마트. 카트가 통로에 아무렇게나 서 있다.',
   18: '18층. 리셉션홀 의자들이 전부 창 쪽으로 돌려져 있다.', 10: '10층. 9층이랑 똑같이 생겼는데 문이 다 열려 있다.', w: '여학우 생활관 층. 복도 불이 절반만 켜져 있다.',
 };
 function logAdd(t) { S.log.push([gameDay, Math.floor(gameMin), t]); if (S.log.length > 120) S.log.shift(); }
@@ -3366,6 +3448,7 @@ function renderPhone() {
     sw('효과음', OPT.snd, OPT.snd ? '켜져 있다' : '꺼져 있다', () => { OPT.snd = OPT.snd ? 0 : 1; optSave(); if (OPT.snd) { auOn(); setTimeout(() => sfx('ui'), 120); } renderPhone(); });
     sw('재난문자 소리', !S.mute, S.mute ? '무음. 내 폰은 안 울린다' : '문자가 오면 주변이 듣는다', () => { S.mute = !S.mute; save(); renderPhone(); });
     sw('길 화살표', OPT.arrow, OPT.arrow ? '역 방향을 화면 가장자리에 띄운다' : '표지판과 흔적만 보고 간다', () => { OPT.arrow = OPT.arrow ? 0 : 1; optSave(); renderPhone(); });
+    sw('배경음악', OPT.bgm !== 0, OPT.bgm !== 0 ? '낮, 밤, 쫓길 때 곡이 바뀐다' : '꺼져 있다', () => { OPT.bgm = OPT.bgm === 0 ? 1 : 0; optSave(); auOn(); bgmKick(); renderPhone(); });
     sw('소리 시험', AU.c && AU.c.state === 'running', AU.c ? (AU.c.state === 'running' ? '누르면 소리가 난다' : '소리가 아직 안 풀렸다. 한 번 더 눌러 본다') : '아직 안 켜졌다. 눌러서 켠다', () => { OPT.snd = 1; optSave(); auOn(); setTimeout(() => { sfx('pick'); setTimeout(() => sfx('equip'), 260); renderPhone(); }, 150); });
     empty('무음 스위치가 켜져 있어도 효과음은 난다. 그래도 안 나면 폰 음량을 올리고 소리 시험을 눌러 본다.');
     add('나가기', '저장하고 처음 화면으로', () => { save(); location.reload(); });
@@ -3494,7 +3577,7 @@ function act2(k) {
     const need = []; if (I('trainkey') < 0) need.push('기관사 열쇠'); if (!S.fl.power) need.push('전기'); if (!S.fl.track) need.push('선로 정리');
     if (need.length) return toast('아직 못 움직인다. 필요한 것: ' + need.join(', '), 3600);
     if (!(trainAsk > Date.now())) { trainAsk = Date.now() + 8000; return toast('열차가 떠나면 정왕동으로는 못 돌아온다. 챙길 걸 다 챙겼으면 한 번 더 누른다.', 5200); }
-    S.fl.act2 = 1; S.fl.left = 1; logAdd('정왕역에서 열차를 출발시켰다. 2막 끝.'); CARDS = END2.slice(0, 3).concat(endExtra(), END2.slice(3)); CARDS.e2 = 1; CARDS.forEach((c, i) => { if (!c.art) c.art = E2ART[i < 3 ? i : 3]; }); storyI = 0; started = false; showStory(); save();
+    S.fl.act2 = 1; S.fl.left = 1; logAdd('정왕역에서 열차를 출발시켰다. 2막 끝.'); sfx('train'); CARDS = END2.slice(0, 3).concat(endExtra(), END2.slice(3)); CARDS.e2 = 1; CARDS.forEach((c, i) => { if (!c.art) c.art = E2ART[i < 3 ? i : 3]; }); storyI = 0; started = false; showStory(); save();
   }
 }
 /* SOS: 옥상이나 바닥에 써 놓은 글씨. 가까이 가면 눈에 띄고, 그 건물에 사람이 있다 */
@@ -3570,7 +3653,7 @@ const RED = ['#b3241c', '#a81f1a', '#bf2a1f', '#9c1c18'];
 const SOSL = [
   { id: 'sos1', b: 733, npc: 'sujin', see: '건물 벽에 빨간 락카로 뭐라고 써 있다. 옥상에 사람이 있다는 얘기다.', marks: [['roof', 'SOS', 0, { seed: 3, jit: 0.07 }], ['wall', '옥상에 사람 있음 ↑', 1.5, { seed: 5, drip: 0.5 }], ['ground', 'SOS', 3.4, { seed: 9, jit: 0.09, vary: 0.3 }, -0.5]] },
   { id: 'sos2', b: 786, npc: 'hyunwoo', see: '호텔 벽에 빨간 락카로 502 살려주세요라고 써 있다.', marks: [['wall', '502 살려주세요', 1.7, { seed: 2, drip: 0.6, tilt: 0.22 }], ['ground', '502 ↑', 2.6, { seed: 4, jit: 0.08 }, -0.9]] },
-  { id: 'sos3', b: 771, npc: 'junho', see: '바닥에 빨간 락카로 SOS 3층이라고 써 있다. 글씨가 삐뚤다.', marks: [['ground', 'SOS 3층', 3.0, { seed: 7, jit: 0.12, vary: 0.45, tilt: 0.4 }, -0.7], ['wall', '피시방에 애들 있음', 1.3, { seed: 8, drip: 0.3, vary: 0.3 }]] },
+  { id: 'sos3', b: 771, npc: 'junho', see: '바닥에 빨간 락카로 SOS 3층이라고 써 있다.', marks: [['ground', 'SOS 3층', 3.0, { seed: 7, jit: 0.12, vary: 0.45, tilt: 0.4 }, -0.7], ['wall', '피시방에 애들 있음', 1.3, { seed: 8, drip: 0.3, vary: 0.3 }]] },
 ];
 const AMB = ['들어가지 마', '안에 감염자', '다 털림', '여기 사람 있음', '살려주세요', '문 열지 마', '헬기 안 옴', '개강 언제 함', '출석 인정 좀', 'X', '엄마 학교로 감', '조용히', '물 주세요', '위층에 있음 ↑', '3.2', '닫아 둠', '역으로 감 →', '여기 다 죽음'];
 const GFG = []; let gfOk = false;
@@ -3588,7 +3671,7 @@ function gfDraw(b) { for (const m of b.gf) { g.save();
     else if (Z >= 6) { const P = b.p, wl = m.wl, x0 = P[2 * wl.j], y0 = P[2 * wl.j + 1], ux = (P[2 * wl.i] - x0) / wl.len, uy = (P[2 * wl.i + 1] - y0) / wl.len; g.setTransform(D * (ux - uy) * Z, D * (ux + uy) * Z * 0.5, 0, D * HK * Z, D * SX(x0, y0) + PAD, D * (SY(x0, y0) - m.z0 * HK * Z) + PAD); g.translate(m.t0, 0); drawSpray(g, m.sp, m.size, m.col); }
     g.restore(); } screen(); }
 function gfGround() { if (!gfOk) gfInit(); for (const m of GFG) { const sx = SX(m.x, m.y), sy = SY(m.x, m.y); if (sx < -260 || sx > W + 260 || sy < -140 || sy > H + 140) continue; g.save(); g.setTransform(D * Z, D * Z * 0.5, -D * Z, D * Z * 0.5, D * OX + PAD, D * OY + PAD); g.translate(m.x, m.y); g.rotate(m.rot == null ? -Math.PI / 4 : m.rot); g.translate(-m.sp.w * m.size / 2, -m.size / 2); drawSpray(g, m.sp, m.size, m.col, 0.12); g.restore(); } screen(); }
-function sosTick() { if (!S.fl.act1) return; if (!S.fl.in49 && IN49()) { const c = A49C(); if (c && Math.hypot(c[0] - pl.x, c[1] - pl.y) < 170) { S.fl.in49 = 1; toast('49블럭이다. 간판 불은 다 꺼졌는데 술 냄새는 아직 난다.', 4200); logAdd('49블럭에 들어섰다. 개강 전날 밤 그대로 멈춰 있다.'); } }
+function sosTick() { if (!S.fl.act1) return; if (!S.fl.in49 && IN49()) { const c = A49C(); if (c && Math.hypot(c[0] - pl.x, c[1] - pl.y) < 170) { S.fl.in49 = 1; toast('49블럭이다. 가게 간판 불이 전부 꺼져 있다.', 4200); logAdd('49블럭에 들어왔다. 술집이랑 노래방이 많은 골목이다.'); } }
   if (!gfOk) gfInit(); for (const q of SOSL) { if (S.fl[q.id]) continue; const a = q.at; if (a && Math.hypot(a[0] - pl.x, a[1] - pl.y) < 48) { S.fl[q.id] = 1; toast(q.see, 4200); logAdd(q.see); save(); } } }
 /* 바깥에서 자리를 지키는 사연 있는 감염자: [기준 건물 찾기, 건물 중심에서 얼마나 떨어져 설지] */
 const WSP = { mascot: [() => A49C(), 0], rider: [() => { const b = M.blds.find(q => q.shops && q.shops.some(v => v.n === '호텔 엘리시움')); return b ? [b.cx, b.cy] : null; }, 0] }, WSPC = {};
@@ -4083,68 +4166,68 @@ function drawTrail() {
    도와도 되고 그냥 지나가도 된다. 도우면 쓸 만한 걸 내준다. need의 c는 종류로 세는 것(음료, 식량). */
 const NPCS = {
   mansu: { n: '만수', role: '주유소 사장', q: '사장님의 담배', F: 'gs2', room: 'gasr', hair: 0, pal: ['#5a4a3a', '#d9d6cf', '#3a3f46', '#d9d2c2', '#d9a987', '#8d9299', '#3a3a3a', '#f3f4f2'],
-    meet: ['거기 서. 물렸어? 팔 걷어 봐.', '됐다. 미안하다, 요새는 다 이렇게 묻는다.', '여기 사장이다. 알바는 첫날 도망갔고 나는 기름 지킨다고 못 나갔다. 지킨다고 누가 사 가는 것도 아닌데.', '차 끌고 다닐 거면 알아 둬라. 엔진 소리 나면 저것들이 따라온다. 세울 때는 멀찍이 세우고 걸어서 들어가라.'],
-    ask: '담배 떨어진 지 사흘이다. 담배 하나랑 캔커피 두 개만 구해다 주면 밖에 세워 둔 트럭 열쇠를 준다. 기름도 반은 차 있다.', need: [['cigar', 1], ['cancoffee', 2]],
+    meet: ['거기 서. 물렸어? 팔 걷어 봐.', '안 물렸네. 됐다.', '여기 사장이다. 알바는 어제 집에 갔고 나는 주유소 때문에 남았다.', '차 끌고 다닐 거면 알아 둬라. 엔진 소리 나면 저것들이 따라온다. 세울 때는 멀찍이 세우고 걸어서 들어가라.'],
+    ask: '담배가 떨어졌다. 담배 하나랑 캔커피 두 개만 구해다 주면 밖에 세워 둔 트럭 열쇠를 준다. 기름도 반은 차 있다.', need: [['cigar', 1], ['cancoffee', 2]],
     yes: '담배는 편의점 계산대 뒤에 있을 거다. 조심히 다녀와라.', no: '그래, 급한 건 아니다.',
     wait: '담배는 편의점 계산대, 캔커피는 냉장고에 있다. 택시 안에도 많이들 넣어 둔다.',
-    done: ['이야, 진짜 구해 왔네.', '밖에 세워 둔 파란 트럭이다. 짐칸에 말통도 실려 있다. 정전되면 주유기가 안 도니까 수동 펌프도 가져가라.', '역까지 큰길로만 가지는 마라. 경찰이 차로 막아 놓은 데가 있다. 막히면 돌아가든가 내려서 걸어라.'], reward: ['ck:gs2t', 'handpump', 'jerry0'],
-    after: '나는 여기 있을란다. 기름 냄새가 나면 저것들이 덜 오는 것 같기도 하고.', end: '주유소 사장은 담배를 받고 트럭 열쇠를 내줬다.' },
+    done: ['구해 왔네. 고맙다.', '밖에 세워 둔 파란 트럭이다. 짐칸에 말통도 실려 있다. 정전되면 주유기가 안 도니까 수동 펌프도 가져가라.', '역까지 큰길로만 가지는 마라. 경찰이 차로 막아 놓은 데가 있다. 막히면 돌아가든가 내려서 걸어라.'], reward: ['ck:gs2t', 'handpump', 'jerry0'],
+    after: '나는 여기 남는다. 문 잠그고 있으면 괜찮다.', end: '주유소 사장은 담배를 받고 트럭 열쇠를 내줬다.' },
   jiwoo: { n: '지우', role: '902호 · 1학년', q: '지우의 발목', F: 9, door: '902호', hair: 1, pal: ['#3b3f4a', '#e9e6df', '#c4a23a', '#e9e2d2', '#e6bc9a', '#8d9299', '#2a211c', '#f3f4f2'],
-    meet: ['문 좀 닫아 주세요. 빨리요.', '902호 지우예요. 1학년이고 그저께 입사했어요. 개강 첫날이 이럴 줄은 몰랐죠.', '룸메 언니는 그저께 밤에 열이 나서 1층 건강지원실에 내려갔는데 안 올라왔어요.', '저는 아침에 복도에서 뛰다가 발목을 접질렸어요. 부어서 신발이 안 들어가요.'],
+    meet: ['문 좀 닫아 주세요. 빨리요.', '902호 지우예요. 1학년이고 그저께 입사했어요.', '룸메 언니는 그저께 밤에 열이 나서 1층 건강지원실에 내려갔는데 안 올라왔어요.', '저는 아침에 복도에서 뛰다가 발목을 접질렸어요. 부어서 신발이 안 들어가요.'],
     ask: '혹시 밴드 두 개랑 진통제 하나만 나눠 줄 수 있어요? 없으면 어쩔 수 없고요.', need: [['band', 2], ['painkiller', 1]],
-    yes: '고마워요. 저는 여기서 안 움직일게요. 못 움직이는 거긴 한데.', no: '괜찮아요. 다들 자기 거 챙기기도 바쁘니까요.',
+    yes: '고마워요. 저는 방에 있을게요.', no: '네, 괜찮아요.',
     wait: '책상 서랍에 밴드나 약 넣어 두는 애들 많아요. 빈 방부터 봐요.',
-    done: ['살 것 같다. 진짜로요.', '이거 가져가요. 등산 동아리 들어가려고 산 배낭인데, 저는 당분간 산은 못 갈 것 같아서요.', '아, 7층 계단은 선배들이 가구로 막아 놨대요. 치우면 소리가 엄청 날 거예요.', '그리고 그저께 밤에 912호 선배 한 분이 아이스박스 들고 계단으로 내려가는 거 봤어요. 엘리베이터 놔두고요.'], reward: ['hikepack', 'ebar', 'ebar'],
-    after: '발목은 좀 나아요. 저는 헬기 온다는 말 믿어 보려고요. 조심해서 다녀요.', end: '지우는 902호에 남아 헬기를 기다린다. 등산 배낭을 받았다.' },
+    done: ['고마워요. 이제 좀 덜 아파요.', '이거 가져가요. 등산 동아리 들어가려고 산 배낭인데 저는 지금 쓸 일이 없어요.', '아, 7층 계단은 선배들이 가구로 막아 놨대요. 치우면 소리가 엄청 날 거예요.', '그리고 그저께 밤에 912호 선배 한 분이 아이스박스 들고 계단으로 내려가는 거 봤어요. 엘리베이터 놔두고요.'], reward: ['hikepack', 'ebar', 'ebar'],
+    after: '발목은 좀 나았어요. 저는 방에서 헬기 기다릴게요. 조심해서 다녀요.', end: '지우는 902호에 남아 헬기를 기다린다. 등산 배낭을 받았다.' },
   minjae: { n: '민재', role: '코인노래방 알바', q: '카운터 밑의 민재', F: 6, room: 'kara', hair: 0, pal: ['#2b2f3a', '#3a3a3a', '#a0326e', '#a0326e', '#e0b48e', '#8d9299', '#1d1b1c', '#2b2f36'],
-    meet: ['쉿. 3번방 문은 건드리지 마요.', '여기 알바 민재예요. 어젯밤에 3번방 손님이 안 나와서 문을 잠갔는데, 아직도 안에서 벽을 긁어요.', '그 전에 5층 연구소 사람들이 와서 에너지드링크를 박스로 사 갔어요. 다들 며칠 못 잔 얼굴이었어요.', '저는 카운터 밑에서 과자로 버텼어요. 근데 물이 떨어졌어요. 캔콜라는 이제 보기도 싫고요.'],
+    meet: ['쉿. 3번방 문은 건드리지 마요.', '여기 알바 민재예요. 어젯밤에 3번방 손님이 안 나와서 문을 잠갔는데, 아직도 안에서 벽을 긁어요.', '그 전에 5층 연구소 사람들이 와서 에너지드링크를 박스로 사 갔어요. 며칠째 밤샌다고 했어요.', '저는 카운터 밑에서 과자만 먹었어요. 마실 게 다 떨어졌어요.'],
     ask: '마실 거 두 개랑 먹을 거 하나만 구해다 줄 수 있어요? 뭐든 괜찮아요.', need: [['c:음료', 2], ['c:식량', 1]],
-    yes: '진짜요? 저 여기서 한 발짝도 안 나갈 거니까 천천히 와요.', no: '그쵸. 밖이 저런데. 괜찮아요.',
+    yes: '고마워요. 저는 여기 있을게요.', no: '네, 괜찮아요.',
     wait: '8층이랑 9층 다목적실 냉장고에 뭐가 좀 남아 있을 거예요.',
     done: ['와, 살았다.', '사장님 공구함에 이게 있더라고요. 잠긴 문 딸 때 쓰는 거. 저는 쓸 일이 없으니까 가져가요.', '그리고 저 노래방 기계 켜면 이 층에 있는 것들이 다 이쪽으로 와요. 다른 데로 빠질 때 써먹을 수는 있어요. 켤 거면 말은 하고 켜요.'], reward: ['crowbar', 'earplug'],
-    after: '3번방은 아직도 긁어요. 익숙해지니까 그게 더 무섭네요.', end: '민재는 카운터 밑에 남았다. 빠루를 받았다.' },
+    after: '3번방은 아직도 안에서 긁는 소리가 나요. 문은 안 열었어요.', end: '민재는 카운터 밑에 남았다. 빠루를 받았다.' },
   park: { n: '박 주임', role: '생활관 경비', q: '18층의 물', F: 18, room: 'recep', hair: 3, pal: ['#2f3338', '#2b2b2b', '#3d4a5c', '#3d4a5c', '#d9a982', '#8d9299', '#8d8d8d', '#f3f4f2'],
-    meet: ['학생, 어디서 올라왔어. 9층? 거긴 아직 괜찮나.', '경비실 박 주임이야. 여기 열두 명 있어. 헬기 온다는 방송 듣고 다 같이 올라왔지.', '근데 이틀째 하늘만 보고 있어. 탕비실 물은 어제 끝났고.'],
+    meet: ['학생, 어디서 올라왔어. 9층? 거긴 아직 괜찮나.', '경비실 박 주임이야. 여기 열두 명 있어. 헬기 온다는 방송 듣고 다 같이 올라왔지.', '근데 헬기는 아직 안 왔어. 탕비실 물도 다 떨어졌고.'],
     ask: '마실 것 좀 구해다 줄 수 있겠나. 네 병이면 오늘은 넘겨. 무리는 하지 말고.', need: [['c:음료', 4]],
-    yes: '고맙네. 계단 조심하고.', no: '그래, 학생도 살아야지. 내려갈 때 조심해.',
+    yes: '고맙네. 계단 조심하고.', no: '그래, 알았어. 내려갈 때 조심해.',
     wait: '층마다 다목적실에 정수기랑 냉장고가 있어. 아직 남아 있으면 다행이고.',
-    done: ['고맙네. 다들 한 모금씩은 돌아가겠어.', '이건 소방함에서 꺼내 둔 건데, 나는 이제 휘두를 기운이 없어. 학생이 가져가.', '나갈 거면 1층 사감실부터 들러. 사감 선생이 급하게 나가느라 열쇠 보관함을 안 잠갔을 거야.'], reward: ['axe'],
-    after: '하늘은 조용해. 그래도 자꾸 올려다보게 되네.', end: '18층 열두 명이 물을 한 모금씩 나눠 마셨다. 소방 도끼를 받았다.' },
+    done: ['고맙네. 다 같이 나눠 마실게.', '이건 소방함에서 꺼낸 도끼야. 나는 쓸 일이 없으니까 학생이 가져가.', '나갈 거면 1층 사감실부터 들러. 사감 선생이 급하게 나가느라 열쇠 보관함을 안 잠갔을 거야.'], reward: ['axe'],
+    after: '헬기는 아직 안 왔어. 계속 기다려 보려고.', end: '18층 사람들에게 물을 갖다줬다. 소방 도끼를 받았다.' },
   seoyeon: { n: '서연', role: '창업동아리 · 드론 주인', q: '서연의 메모리 카드', F: 'st1', room: 'hall', hair: 2, pal: ['#34506e', '#e9e6df', '#2f5d48', '#e6decd', '#e2b895', '#8d9299', '#4a3426', '#f3f4f2'],
     meet: ['어, 사람이다. 물린 데 없죠?', '생활관 3층 창업동아리 서연이에요. 드론이 역 광장에 떨어져서 주우러 나왔다가 여기 갇혔어요.', '드론은 포기했는데 메모리 카드는 아까워요. 광장 쪽 가로등 밑에 떨어졌을 거예요.'],
     ask: '오가다 보이면 카드만 좀 주워다 줄래요? 뭐가 찍혔는지 저도 봐야 해서요.', need: [['n:sd', 1]],
     yes: '고마워요. 저는 이 매표소 뒤에 있을게요.', no: '네, 밖이 위험하긴 해요. 생각 바뀌면 말해 줘요.',
     wait: '역 들어오기 바로 전 길가예요. 가로등에 부딪혔으니까 그 밑일 거예요.',
-    done: ['... 광장이 저랬구나. 안 나가길 잘했네요.', '이건 부스 만들 때 쓰던 건데, 멀리서 쏘면 꽤 아파요. 핀도 같이 가져가요.', '역무원 아저씨는 대합실 안쪽에 있어요. 조끼 입은 사람. 역무실 출입증은 그 사람이 차고 있어요.'], reward: ['nailgun'].concat(new Array(15).fill('nails')),
-    after: '열차가 움직이면 저도 탈게요. 그때까지 여기서 버틸게요.', end: '서연은 마지막 영상을 확인했다. 충전 타카를 받았다.' },
+    done: ['광장에 감염자가 엄청 많네요. 저는 여기 있어야겠어요.', '이건 부스 만들 때 쓰던 건데, 멀리서 쏘면 꽤 아파요. 핀도 같이 가져가요.', '역무원 아저씨는 대합실 안쪽에 있어요. 조끼 입은 사람. 역무실 출입증은 그 사람이 차고 있어요.'], reward: ['nailgun'].concat(new Array(15).fill('nails')),
+    after: '열차가 움직이면 저도 탈게요. 그때까지 여기 있을게요.', end: '서연은 마지막 영상을 확인했다. 충전 타카를 받았다.' },
   teacher: { n: '해님반 선생님', role: '어린이집 교사', q: '아이들 간식', F: 'st2', room: 'plat', hair: 2, pal: ['#4a4038', '#e9e6df', '#d9a520', '#f1e6c8', '#e6bc9a', '#8d9299', '#2a211c', '#f3f4f2'],
     meet: ['조용히요. 애들 방금 잠들었어요.', '어린이집 해님반 담임이에요. 광장에서 부모님들 기다리다가 여기까지 올라왔어요. 아이는 넷이고요.', '승강장 끝이라 그나마 조용해요. 근데 간식이 아침에 떨어졌어요.'],
     ask: '먹을 거 세 개랑 마실 거 두 개만 부탁해도 될까요. 애들 것만이라도요.', need: [['c:식량', 3], ['c:음료', 2]],
     yes: '감사합니다. 애들 깨기 전에 오시면 더 좋고요.', no: '네, 괜찮아요. 무리한 부탁이었어요.',
     wait: '역 앞 편의점이나 대합실 자판기에 뭐가 남아 있을지도 몰라요.',
-    done: ['감사합니다. 정말로요.', '이건 보건소에서 나눠 준 건데, 저희는 열 나는 사람이 없어서요. 물리면 쓰세요.', '기관사님은 열쇠를 역무실에 두고 나갔어요. 금방 온다고 했는데 안 왔어요.'], reward: ['cure', 'band', 'band'],
-    after: '열차가 움직이면 애들이 좋아할 거예요. 기차 타는 줄 알거든요.', end: '아이들이 간식을 먹었다. 임시 치료제를 받았다.' },
+    done: ['감사합니다. 애들 깨면 먹일게요.', '이건 보건소에서 나눠 준 건데, 저희는 열 나는 사람이 없어서요. 물리면 쓰세요.', '기관사님은 열쇠를 역무실에 두고 나갔어요. 금방 온다고 했는데 안 왔어요.'], reward: ['cure', 'band', 'band'],
+    after: '열차가 움직이면 저희도 탈게요.', end: '아이들이 간식을 먹었다. 임시 치료제를 받았다.' },
   sujin: { n: '수진', role: '메가박스 매니저', q: '상영관의 혈압약', F: 'b733_1', room: 'cinema', hair: 1, pal: ['#22262b', '#22262b', '#3b3440', '#3b3440', '#e6bc9a', '#8d9299', '#2a211c', '#f3f4f2'],
-    meet: ['잠깐만요. 물린 데 없죠? 소매 좀 걷어 봐요.', '됐어요. 저 여기 매니저예요. 심야 상영 보던 손님 아홉 분이랑 2관에 있어요.', '옥상이랑 벽에 SOS는 제가 썼어요. 간판 칠하던 빨간 락카로요. 헬기가 두 번 지나갔는데 그냥 갔어요.', '먹는 건 매점 팝콘이랑 콜라로 버텨요. 팝콘은 이제 냄새도 싫어요.'],
-    ask: '손님 중에 할머니 한 분이 혈압약이 떨어졌어요. 같은 층 약국에 있을 텐데 은행 앞에 경비 아저씨가 서 있어서 못 가요. 아직 근무 중인 줄 아시는 것 같아요. 혈압약 하나랑 마실 것 두 개만 부탁해요.', need: [['bpmed', 1], ['c:음료', 2]],
-    yes: '약국은 복도 끝이에요. 경비 아저씨는 조심하세요. 가스총을 차고 계셨어요.', no: '네. 무리한 부탁이긴 하죠.',
+    meet: ['잠깐만요. 물린 데 없죠? 소매 좀 걷어 봐요.', '됐어요. 저 여기 매니저예요. 심야 상영 보던 손님 아홉 분이랑 2관에 있어요.', '옥상이랑 벽에 SOS는 제가 썼어요. 간판 칠하던 빨간 락카로요. 헬기가 두 번 지나갔는데 그냥 갔어요.', '먹을 건 매점 팝콘이랑 콜라밖에 없어요.'],
+    ask: '손님 중에 할머니 한 분이 혈압약이 떨어졌어요. 같은 층 약국에 있을 텐데 은행 앞에 감염된 경비 아저씨가 서 있어서 못 가요. 혈압약 하나랑 마실 것 두 개만 부탁해요.', need: [['bpmed', 1], ['c:음료', 2]],
+    yes: '약국은 복도 끝이에요. 경비 아저씨는 조심하세요. 가스총을 차고 계셨어요.', no: '네, 알겠어요.',
     wait: '혈압약은 약국 약장에 있을 거예요. 은행 앞은 돌아서 가요.',
-    done: ['진짜 가져왔네요. 할머니가 고맙대요. 손을 잡고 안 놔 주셔서 제가 대신 전해요.', '이거 가져가요. 영사실 공구함에 있던 거예요. 저는 쓸 줄을 몰라서요.', '역 쪽으로 갈 거면 호텔 골목은 조심해요. 엘리시움 앞에 배달 기사님이 아직 서 있어요.'], reward: ['ducttape', 'ducttape', 'whetstone', 'flash', 'battery'],
-    after: '헬기가 한 번만 더 지나가면 좋겠어요. 이번에는 손을 더 크게 흔들 거예요.', end: '메가박스 매니저는 손님들과 상영관에 남았다. 영사실 공구를 받았다.' },
+    done: ['가져왔네요. 고마워요. 할머니께 바로 드릴게요.', '이거 가져가요. 영사실 공구함에 있던 거예요. 저는 쓸 줄을 몰라서요.', '역 쪽으로 갈 거면 호텔 골목은 조심해요. 엘리시움 앞에 배달 기사님이 아직 서 있어요.'], reward: ['ducttape', 'ducttape', 'whetstone', 'flash', 'battery'],
+    after: '헬기가 또 지나가면 옥상에 올라가서 손을 흔들어 보려고요.', end: '메가박스 매니저는 손님들과 상영관에 남았다. 영사실 공구를 받았다.' },
   hyunwoo: { n: '현우', role: '호텔 엘리시움 502호', q: '5층 복도', F: 'b786_5', room: 'hroom', hair: 0, pal: ['#3f5f8a', '#e9e6df', '#7b828a', '#7b828a', '#e0b48e', '#8d9299', '#1d1b1c', '#f3f4f2'],
-    meet: ['누구세요. 사람이에요?', '502호예요. 여자친구랑 시험 끝나고 놀러 왔다가 못 나갔어요. 민지는 화장실에서 자요. 거기가 제일 조용해서요.', '건물 벽에 502 써 놓은 거 봤죠. 주차장에 굴러다니던 락카로 창문 밖으로 팔 뻗어서 쓴 거예요. 글씨가 엉망이죠.', '햄버거를 시켰는데 안 왔어요. 그게 마지막 주문이었어요.'],
+    meet: ['누구세요. 사람이에요?', '502호예요. 여자친구랑 시험 끝나고 놀러 왔다가 못 나갔어요. 여자친구는 지금 자고 있어요.', '건물 벽에 502 써 놓은 거 봤죠. 주차장에 굴러다니던 락카로 창문 밖으로 팔 뻗어서 쓴 거예요.', '어젯밤에 햄버거를 시켰는데 안 왔어요. 먹을 게 없어요.'],
     ask: '복도에 돌아다니는 것들 때문에 계단까지 못 가요. 이 층에 있는 것들만 정리해 주면 차 트렁크에서 빼 온 걸 드릴게요. 기름 든 말통이에요.', need: [['f:clr786', 1]],
-    yes: '조심해요. 복도 끝 방에도 하나 있는 것 같아요.', no: '그렇죠. 남의 일이죠.',
+    yes: '조심해요. 복도 끝 방에도 하나 있는 것 같아요.', no: '네, 알겠어요.',
     wait: '아직 소리가 나요. 방 안에 있는 것까지 다 봐 줘요.',
-    done: ['조용해졌네요. 진짜로요.', '이거요. 차에 기름 떨어질까 봐 받아 놓은 거예요. 호스도 있어요. 차는 버리고 왔으니까 우리는 필요 없어요.', '우리는 해 지면 옥상으로 올라가 보려고요. 메가박스 옥상에도 누가 락카로 SOS를 써 놨더라고요.'], reward: ['jerryg', 'hose', 'cola'],
-    after: '민지가 깼어요. 조용하다고 좋아해요. 고마워요.', end: '502호 커플은 호텔에 남았다. 휘발유 말통을 받았다.' },
+    done: ['복도가 조용해졌네요. 고마워요.', '이거요. 차에 기름 떨어질까 봐 받아 놓은 거예요. 호스도 있어요. 차는 버리고 왔으니까 우리는 필요 없어요.', '우리는 해 지면 옥상으로 올라가 보려고요. 메가박스 옥상에도 누가 락카로 SOS를 써 놨더라고요.'], reward: ['jerryg', 'hose', 'cola'],
+    after: '이제 계단으로 나갈 수 있겠어요. 고마워요.', end: '502호 커플은 호텔에 남았다. 휘발유 말통을 받았다.' },
   junho: { n: '준호', role: 'PC방 야간 알바', q: 'PC방의 보조배터리', F: 'b771_3', room: 'pc', hair: 0, pal: ['#22262b', '#e9e6df', '#1f2a44', '#1f2a44', '#e0b48e', '#8d9299', '#4a3526', '#2b2f36'],
-    meet: ['어, 손님은 아니죠. 들어와요. 문 닫고요.', '여기 야간 알바 준호예요. 새벽에 게임하던 중학생 넷이랑 같이 있어요. 집에 보내야 되는데 밖이 저래서요.', '바닥에 SOS 써 놓은 거 봤죠. 애들이 창고에 있던 락카 들고 나가서 쓰고 왔어요. 혼냈는데 눈에 띄긴 하더라고요.', '애들 폰이 다 꺼졌어요. 부모님한테 문자 한 통만 보내게 해 주고 싶은데 전기가 나가서 충전이 안 돼요.'],
+    meet: ['어, 손님은 아니죠. 들어와요. 문 닫고요.', '여기 야간 알바 준호예요. 새벽에 게임하던 중학생 넷이랑 같이 있어요. 집에 보내야 되는데 밖이 저래서요.', '바닥에 SOS 써 놓은 거 봤죠. 애들이 창고에 있던 락카 들고 나가서 쓰고 왔어요. 위험하다고 혼냈어요.', '애들 폰이 다 꺼졌어요. 부모님한테 문자 한 통만 보내게 해 주고 싶은데 전기가 나가서 충전이 안 돼요.'],
     ask: '보조배터리 두 개만 구해다 줄 수 있어요? 대신 인테리어 아저씨들이 두고 간 타카를 줄게요. 못도 있어요.', need: [['powerbank', 2]],
-    yes: '독서실이나 PC 자리에 많이들 두고 가요. 스터디카페도 봐요.', no: '네, 뭐. 지나가는 길이었을 텐데.',
+    yes: '독서실이나 PC 자리에 많이들 두고 가요. 스터디카페도 봐요.', no: '네, 알겠어요.',
     wait: '보조배터리는 책상 서랍이나 PC 자리에 있어요.',
-    done: ['됐다. 얘들아, 한 명씩 줄 서.', '이거 타카예요. 못 넣고 쏘는 거. 소리는 좀 나요.', '역으로 갈 거면 큰길만 타지는 마요. 버스가 가로로 서 있는 데가 있어요.'], reward: ['nailgun', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails'],
-    after: '한 명은 엄마랑 연락이 됐어요. 데리러 온대요. 올 수 있을지는 모르겠지만요.', end: 'PC방 알바는 중학생들과 남았다. 타카를 받았다.' },
+    done: ['고마워요. 애들 폰부터 충전할게요.', '이거 타카예요. 못 넣고 쏘는 거. 소리는 좀 나요.', '역으로 갈 거면 큰길만 타지는 마요. 버스가 가로로 서 있는 데가 있어요.'], reward: ['nailgun', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails', 'nails'],
+    after: '한 명은 엄마랑 연락이 됐어요. 나머지 애들도 계속 문자 보내 보고 있어요.', end: 'PC방 알바는 중학생들과 남았다. 타카를 받았다.' },
 };
 let CN = null, HAIRN = 0;
 for (const id in NPCS) { const p = NPCS[id].pal; NPCS[id].C = { pants: hex(p[0]), shoe: hex(p[1]), jacket: hex(p[2]), sleeve: hex(p[3]), skin: hex(p[4]), hood: hex(p[5]), pack: hex('#3b4034'), hair: hex(p[6]), mask: hex(p[7]), eye: hex('#2a2420'), rib: hex(shade(p[2], 0.8)) }; }
@@ -4209,11 +4292,11 @@ const QUESTS = [
   ['m', '발전기 돌리기', '주유소에서 경유 말통을 구해 역 기계실에 넣는다.', () => S.fl.seenSt, () => S.fl.power],
   ['m', '선로 치우기', '승강장 선로를 막은 손수레.', () => S.fl.seenSt, () => S.fl.track],
   ['m', '열차 출발', '떠나면 정왕동으로는 못 돌아온다.', () => S.fl.seenSt, () => S.fl.act2 || S.fl.left],
-  ['s', '가라앉히는 약 만들기', '검체 다섯 개와 손소독제 하나. 선호 실험 노트대로.', () => S.notes.lab, () => S.fl.cure, 0, '선호 노트대로 하니까 진짜 됐다.'],
+  ['s', '가라앉히는 약 만들기', '검체 다섯 개와 손소독제 하나. 선호 실험 노트대로.', () => S.notes.lab, () => S.fl.cure, 0, '선호 노트대로 만들었다.'],
   ['s', '812호', '8층 냉장고 먹을 걸 812호가 다 들고 갔다고 한다. 문은 잠겨 있다.', () => S.notes.share, () => S.notes.h812, 0, '812호는 비어 있었다. 먹을 건 거의 그대로 남아 있었다.'],
-  ['s', '18층 사람들', '리셉션홀에서 헬기를 기다린다고 했다.', () => S.notes.board || S.notes.roof, () => S.seenF[18], 0, '열두 명이 창가에 의자를 놓고 하늘을 보고 있다.'],
+  ['s', '18층 사람들', '리셉션홀에서 헬기를 기다린다고 했다.', () => S.notes.board || S.notes.roof, () => S.seenF[18], 0, '18층 리셉션홀에 열두 명이 모여 있다.'],
   ['s', '지하 식당 창고', '쌀이랑 김이 남아 있다. 대기소로 쓰던 곳이라 위험하다.', () => S.notes.mess || S.notes.board, () => S.seenF[0], 0, '대기소로 쓰던 식당이다. 창고는 아무도 안 털었다.'],
-  ['s', '지구대 장비 보관함', '근무 일지에 열어 뒀다고 적혀 있다.', () => S.notes.pol, () => S.fl.gun, 0, '보관함은 정말 열려 있었다. 권총은 한 자루.'],
+  ['s', '지구대 장비 보관함', '근무 일지에 열어 뒀다고 적혀 있다.', () => S.notes.pol, () => S.fl.gun, 0, '보관함은 열려 있었다. 권총이 한 자루 있었다.'],
   ['s', '돌아오지 않은 드론', '역 광장 쪽에서 떨어졌다. 찍힌 게 남아 있을지도 모른다.', () => S.notes.drone, () => S.notes.sd, 0, '드론은 못 찾았다. 가로등 밑에서 메모리 카드만 주웠다.'],
   ['s', '역무실에 메모 남기기', '어린이집 선생님이 못 만나면 역무실에 메모를 남겨 달라고 했다.', () => S.notes.r4, () => S.fl.memo, 0, '알림장을 역무실 책상에 펴 놨다.'],
 ];
@@ -4316,7 +4399,7 @@ const EVENTS = [
   { id: 'c3', t: 3 * 1440 + 840, fn: () => { if (S.scene === 'world') { LURE = { x: pl.x - 90, y: pl.y + 60, t: 40 }; toast('어디서 폭죽 터지는 소리가 난다. 누가 일부러 터뜨리는 것 같다. 바깥 감염자가 그쪽으로 간다.', 5200); } } },
   { id: 'w', t: 4 * 1440 + 480, msg: '물이 안 나온다. 받아 둔 물이 전부다.', fn: () => S.fl.nowater = 1 },
   { id: 'h', t: 5 * 1440 + 900, msg: '헬기 소리가 난다. 건물 안 감염자들이 한꺼번에 움직인다.', fn: () => { for (const z of zoms) { z.st = 'inv'; z.slow = 0; z.tx = 2 + ((Math.random() * 32) | 0); z.ty = 7 + ((Math.random() * 2) | 0); zf.delete(z); } } },
-  { id: 'p', t: 7 * 1440 + 1200, msg: '정전. 냉장고 소리도 멈췄다.', fn: () => S.fl.nopower = 1 },
+  { id: 'p', t: 7 * 1440 + 1200, msg: '정전이다. 전기가 다 나갔다.', fn: () => S.fl.nopower = 1 },
 ];
 function events() {
   const now = gameDay * 1440 + gameMin;
@@ -4391,7 +4474,7 @@ QUESTS.push(['s', '사무라이 교수의 칼', '공학관 E동 4층 교수 연�
   ['s', '양궁부 장비', '체육관 2층 장비실 캐비닛. 번호는 학생회관 3층 동아리방 책상에 적혀 있다고 한다.', () => S.notes.rk2, () => S.fl.lg2, 0, '양궁부 캐비닛을 열었다.'],
   ['s', '조경 반장의 엔진톱', '종합교육관 1층 시설관리실 공구 선반.', () => S.notes.rk3, () => S.fl.lg3, 0, '시설관리실에서 엔진톱을 찾았다.']);
 const WNOISE = { chainsaw: 22, taser: 2.5, railhammer: 8 };   // 휘두를 때 나는 소리(없으면 5.5)
-const WHIT = { etool: 'hitBlade', taser: 'nail', katana: 'hitBlade', chainsaw: 'hitBlade', sickle: 'hitBlade', cleaver: 'hitBlade', spear: 'hitBlade', bokken: 'hitWood', lumber: 'hitWood', knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
+const WHIT = { etool: 'hitBlade', taser: 'taser', katana: 'hitBlade', chainsaw: 'saw', broom: 'hitWood', mop: 'hitWood', sickle: 'hitBlade', cleaver: 'hitBlade', spear: 'hitBlade', bokken: 'hitWood', lumber: 'hitWood', knife: 'hitBlade', scissors: 'hitBlade', cutter: 'hitBlade', axe: 'hitBlade', cue: 'hitWood', guitar: 'hitWood', umbrella: 'hitWood', stand: 'hitWood' };
 const eqOf = () => (S.eq && S.inv.indexOf(S.eq) >= 0 ? S.eq : null);
 const durOf = id => (S.du && S.du[id] != null ? S.du[id] : WDUR[id]);          // 같은 종류가 여러 개여도 쓰던 것 하나의 내구만 따로 센다
 const ammoOf = id => S.inv.filter(v => v === RANGED[id][0]).length;
@@ -4465,8 +4548,8 @@ function attack(z) {                                    // 휘두르면 앞쪽�
   if (wp) wear(wp);
   for (const t of hit) zfin(t);
 }
-function zScream(z) { const K = zkOf(z); if (!K || !K.scream || z.scr) return; z.scr = 1; z.stun = 0.9; sfx('snarl'); sfx('groan', 1); fx.push({ x: z.x, y: z.y, r: 3, t: 0, a: 0.9 }); bangs.push([z.x, z.y]); noise(z.x, z.y, 20, true); toast('한 놈이 소리를 질렀다. 둘레에 있던 놈들이 듣는다.', 2200); }
-function zWind(z) { if (!S.fl.tipW) { S.fl.tipW = 1; toast('느낌표가 뜨면 곧 덮친다. 그 사이에 물러나면 피한다.', 3600); } z.wu = 0.38; z.ak = Math.random() < 0.3 ? 'bite' : 'claw'; z.dir = dir8(pl.x - z.x, pl.y - z.y); sfx('snarl'); }
+function zScream(z) { const K = zkOf(z); if (!K || !K.scream || z.scr) return; z.scr = 1; z.stun = 0.9; sfx('scream'); fx.push({ x: z.x, y: z.y, r: 3, t: 0, a: 0.9 }); bangs.push([z.x, z.y]); noise(z.x, z.y, 20, true); toast('한 놈이 소리를 질렀다. 둘레에 있던 놈들이 듣는다.', 2200); }
+function zWind(z) { if (!S.fl.tipW) { S.fl.tipW = 1; toast('느낌표가 뜨면 곧 덮친다. 그 사이에 물러나면 피한다.', 3600); } z.wu = 0.38; z.ak = Math.random() < 0.3 ? 'bite' : 'claw'; z.dir = dir8(pl.x - z.x, pl.y - z.y); sfx((zkOf(z) || {}).big ? 'roar' : 'snarl'); }
 function zHit(z, d) {                                   // 팔을 들었다가 덮친다. 그 틈에 물러나면 헛친다
   z.wu = 0; z.cd = 1.6; z.at = 0.4; z.dir = dir8(pl.x - z.x, pl.y - z.y);
   if (d > 1.25) { marks.push({ x: pl.x, y: pl.y, t0: performance.now(), txt: '피했다', col: '#f4f1ea' }); return; }
@@ -4496,14 +4579,14 @@ function cancelBusy(quiet) { if (!(busy > 0) || !busyKey) return; PROG[busyKey] 
 function zfin(z) {
   const inW = S.scene === 'world'; if (z.hp <= 0) sfx('kill');
   if (z.hp <= 0 && inW && z.zs && ZSTORY[z.zs]) { const D = ZSTORY[z.zs]; wz.splice(wz.indexOf(z), 1); S.fl['zk_' + z.zs] = 1; if (!S.wd) S.wd = []; S.wd.push({ x: z.x, y: z.y, L: D.drop.slice(), d: 2, n: z.who, seen: 1 }); logAdd(D.log); toast(z.who + '. 뭔가 떨어뜨렸다.', 2600); save(); return; }
-  if (z.hp <= 0 && inW) { wz.splice(wz.indexOf(z), 1); if (Math.random() < 0.4 && invWeight() + 0.05 <= carry()) { S.inv.push('sample'); toast('검체를 챙겼다.', 1400); } if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다. 손이 아직 떨린다.'); } save(); return; }
+  if (z.hp <= 0 && inW) { wz.splice(wz.indexOf(z), 1); if (Math.random() < 0.4 && invWeight() + 0.05 <= carry()) { S.inv.push('sample'); toast('검체를 챙겼다.', 1400); } if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다.'); } save(); return; }
   if (z.hp <= 0) {
     zoms.splice(zoms.indexOf(z), 1); const R = Math.random, L = []; if (R() < 0.55) L.push('sample'); for (const it of ['mask', 'lighter', 'coins', 'cigar']) if (R() < 0.22) L.push(it);
     if (z.who === '경찰관') { L.length = 0; L.push('armkey', 'baton', 'sample'); logAdd('지구대에서 경찰관을 쓰러뜨렸다. 허리에 열쇠가 달려 있다.'); }
     else if (z.who === '역무원') { L.length = 0; L.push('stationcard', 'sample'); logAdd('대합실에서 역무원을 쓰러뜨렸다. 출입증이 목에 걸려 있다.'); }
     else if (z.zs && ZSTORY[z.zs]) { const D = ZSTORY[z.zs]; L.length = 0; L.push(...D.drop); S.fl['zk_' + z.zs] = 1; logAdd(D.log); toast(z.who + '. 뭔가 떨어뜨렸다.', 2600); }
-    else if (z.who) { L.length = 0; L.push('n:doyun', 'sample', 'sample', 'idcard'); S.fl.doyun = 1; logAdd('5층 연구소에서 선호를 찾았다. 유사뿐은 우리를 못 알아봤다.'); toast('선호다. 유사뿐.', 3200); }
-    else if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다. 손이 아직 떨린다.'); }
+    else if (z.who) { L.length = 0; L.push('n:doyun', 'sample', 'sample', 'idcard'); S.fl.doyun = 1; logAdd('5층 연구소에서 선호를 찾았다. 선호도 감염돼 있었다.'); toast('선호다. 선호도 감염됐다.', 3200); }
+    else if (!S.fl.kill) { S.fl.kill = 1; logAdd('감염자를 처음 쓰러뜨렸다.'); }
     addDrop(z.x, z.y, z.who || '쓰러진 감염자', L, true); save();
   }
 }
@@ -4511,8 +4594,8 @@ function die(why) {
   if (fading) return; if (RIDE) { const v = RIDE; RIDE = null; S.ride = null; RS = 0; vsave(v); rideHud(); } closeSheet(); if (phoneOpen()) togglePhone(); if (statOpen()) toggleStat(); if (hold) placeHold(true); busy = 0; busyFn = null; busyKey = ''; sfx('die'); const bag = S.inv.filter(v => v !== 'phone');
   if (S.scene === 'world' && bag.length) { if (!S.wd) S.wd = []; S.wd.push({ x: pl.x, y: pl.y, L: bag }); }
   if (S.scene === 'in') { addDrop(pl.x, pl.y, '떨어진 가방', bag); if (why === 'turn') zoms.push({ x: pl.x, y: pl.y, hp: 100, st: 'idle', dir: pl.dir, step: 0, stun: 3, cd: 0, mem: 0, wt: 3, bt: 0, ht: 0, ex: 1 }); }
-  S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라 돌아오지 못했다.' : '쓰러졌다.') + ' 9층 다른 방 학생이 이어서 한다.');
-  fade(why === 'turn' ? '열이 계속 오르더니 정신이 끊겼다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.' : '더는 못 일어났다. 9층 다른 방에서 누가 그 소리를 듣고 있었다.', () => {
+  S.deaths++; logAdd(S.ch.name + '(' + MAJORS[S.ch.mj] + ')은 ' + (S.scene === 'world' ? '길' : fname(S.floor)) + '에서 ' + (why === 'turn' ? '열이 올라서 감염됐다.' : '쓰러졌다.') + ' 다른 학생으로 이어서 한다.');
+  fade(why === 'turn' ? '열이 계속 올라서 정신을 잃었다.' : '쓰러져서 일어나지 못했다.', () => {
     S.scene = 'in'; S.inv = ['phone', 'mask']; S.hp = 100; S.inf = 0; S.infHold = 0; S.hunger = 60; S.thirst = 60; S.fatigue = 80; passTime(120);
     S.floor = 9; buildFloor(); initZoms(); pl.x = camX = IN.home.x; pl.y = camY = IN.home.y; for (const z of zoms) { z.st = 'idle'; z.mem = 0; }
     S.eq = null; S.eqOff = 0; S.eqM = 0; S.du = {}; S.wear = {}; S.wearOff = {}; S.wearM = 0; S.bagM = 0; S.bagOff = 0; bagSet(null, true); started = false; openCreator(true);                 // 다음 학생도 이름과 특성을 직접 정한다
@@ -4617,7 +4700,7 @@ let ccMode = 'new';
 function openCreator(re) {                             // re: 쓰러진 뒤 다음 학생. 이름은 이어받고 나머지는 다시 정한다
   const r = n => (Math.random() * n) | 0, nm = re ? S.ch.name : ''; ccMode = re ? 're' : 'new';
   { const pi = re && S.ch.pi != null ? S.ch.pi : 0, q = PPL[pi]; S.ch = { name: re ? nm || q[0] : q[0], pi, hair: q[1], hc: q[2], jk: q[3], pt: q[4], mj: 3, tr: rollTraits(), rr: 3 }; }
-  applyLook(); $('nick').value = S.ch.name; $('cc').querySelector('h2').textContent = re ? '다시 나서기' : '누구로 할까'; $('ccgo').textContent = re ? '이 학생으로 이어서 하기' : '이 학생으로 시작';
+  applyLook(); $('nick').value = S.ch.name; $('cc').querySelector('h2').textContent = re ? '다시 시작하기' : '누구로 할까'; $('ccgo').textContent = re ? '이 학생으로 이어서 하기' : '이 학생으로 시작';
   $('start').style.display = 'none'; $('cc').style.display = 'block'; ccFill(); clearInterval(ccT); ccT = setInterval(ccDraw, 110); ccDraw();
 }
 $('nick').addEventListener('input', () => { $('ccname').textContent = $('nick').value.trim() || '학생'; });
@@ -4710,7 +4793,7 @@ $('nick').addEventListener('blur', () => setTimeout(unscroll, 100));
 $('reroll').addEventListener('click', () => { if (S.ch.rr > 0) { S.ch.rr--; S.ch.tr = rollTraits(); ccFill(); } });
 $('ccgo').addEventListener('click', () => {
   S.ch.name = $('nick').value.trim() || PPL[S.ch.pi || 0][0]; S.ch.mj = 3; clearInterval(ccT); $('cc').style.display = 'none';
-  if (ccMode === 're') { S.ch.rr = 0; started = true; toast(MAJORS[S.ch.mj] + ' ' + S.ch.name + '. 9층 다른 방에서 다시 나선다. 두고 온 가방은 쓰러진 자리에 그대로 있다.', 5200); save(); return; }
+  if (ccMode === 're') { S.ch.rr = 0; started = true; toast(S.ch.name + '. 9층에서 다시 시작한다. 가방은 쓰러진 자리에 남아 있다.', 5200); save(); return; }
   newGame();
 });
 
@@ -4909,35 +4992,35 @@ async function runBot(calm) {
 /* ---------- 도입부 ---------- */
 let CARDS = null;
 const END2 = [
-  ['발전기 소리가 역 전체에 울린다.', '승강장 끝에서 뭔가 우르르 몰려온다.'],
-  ['문이 닫히고 열차가 움직인다.', '생각보다 느리다. 그래도 걷는 것보단 빠르다.'],
-  ['다음 역은 신길온천.', '사당에서 2호선으로 갈아타면 신림이다.', '환승이 되면.'],
-  ['2막 끝.', '열차는 정왕역으로 돌아오지 않는다.'],
+  ['발전기 소리가 역 안에 크게 울린다.', '승강장 끝에서 감염자들이 몰려온다.'],
+  ['문이 닫히고 열차가 출발했다.', '속도는 느리지만 걷는 것보다는 빠르다.'],
+  ['다음 역은 신길온천이다.', '사당에서 2호선으로 갈아타면 신림까지 간다.'],
+  ['2막 끝.', '이 열차는 정왕역으로 돌아오지 않는다.'],
 ];
 function endExtra() {                                   // 도운 사람들은 같이 탄다
   const q = S.q || {}, L = [];
-  if (q.teacher === 2) L.push('맨 앞 칸에서 아이들이 창밖을 본다. 기차 탄다고 좋아한다.');
-  if (q.seoyeon === 2) L.push('서연은 타카 케이스를 끌어안고 졸고 있다.');
-  if (S.fl.told18) L.push('출발 직전에 계단 쪽에서 사람들이 뛰어왔다. 18층에서 본 얼굴들이다. 문을 한 번 더 열었다.');
-  if (!L.length) L.push('객차에는 아무도 없다.', '빈 손잡이들만 같은 박자로 흔들린다.');
+  if (q.teacher === 2) L.push('어린이집 아이들은 맨 앞 칸에서 창밖을 보고 있다.');
+  if (q.seoyeon === 2) L.push('서연은 자리에 앉아서 졸고 있다.');
+  if (S.fl.told18) L.push('출발하기 직전에 18층에 있던 사람들이 뛰어와서 문을 다시 열어 줬다.');
+  if (!L.length) L.push('객차에는 우리 말고 아무도 없다.');
   L.art = 'car'; L.arg = { teacher: q.teacher === 2, seoyeon: q.seoyeon === 2, park: !!S.fl.told18 };
   return [L];
 }
 const END1 = [
-  ['셔터 올리는 소리가 생각보다 컸다.', '로비 쪽에서 발소리가 이쪽으로 몰려온다.'],
-  ['밖은 조용하다.', '배달 오토바이 한 대가 넘어져 있는데 시동이 아직 걸려 있다.'],
-  ['4층 화이트보드에 적혀 있던 대로면', '정왕역에 열차가 한 대 서 있다.', '움직이기만 하면 서울까지 간다.'],
-  ['정왕역까지 걸어서 20분.', '평소 기준으로.', '1막 끝.'],
+  ['셔터 올라가는 소리가 컸다.', '로비 쪽에서 감염자들이 이쪽으로 온다.'],
+  ['밖에는 돌아다니는 사람이 없다.', '배달 오토바이 한 대가 시동이 걸린 채 넘어져 있다.'],
+  ['4층 화이트보드에 정왕역 얘기가 적혀 있었다.', '정왕역에 열차가 한 대 서 있다.', '그 열차를 움직이면 서울까지 갈 수 있다.'],
+  ['정왕역까지는 걸어서 20분쯤 걸린다.', '1막 끝.'],
 ];
 const SART = ['tower', 'tv', 'ward', 'chat', 'room', 'bunk', 'door'], E1ART = ['shutter', 'street', 'board', 'sign'], E2ART = ['gen', 'train', 'line', 'rail'];
 const STORY = [
-  ['2021년 3월 2일 화요일.', '개강 첫날.'],
-  ['변이 뉴스는 며칠째 나오고 있었다.', '다들 그러려니 했다. 변이는 원래 계속 나오니까.'],
-  ['이번 건 좀 달랐다.', '열이 내린 사람이 안 깨어났고, 깨어난 사람은 사람을 물었다.'],
-  ['오전 수업은 전부 휴강.', '단톡방은 "개꿀"로 도배됐다가 10분 만에 조용해졌다.', '생활관 방송은 한 번 나오고 끊겼다.'],
-  ['TIP 생활관 912호.', '5인실이다. 우리 넷에 선호까지 다섯.', '일단 문 잠그고 먹을 걸 세어 봤다. 물 네 병, 컵라면 여섯 개, 즉석밥 세 개.'],
-  ['다섯 번째 침대는 선호 자리다. 우리는 유사뿐이라고 부른다.', '휴학하고 5층 연구소에서 알바 중인데, 어젯밤 내려가서 아직 안 올라왔다.', '카톡도 안 읽는다.'],
-  ['기다려 봤자 누가 올 것 같지는 않다.', '일단 나가 보기로 했다.'],
+  ['2021년 3월 2일 화요일이다.', '개강 첫날이다.'],
+  ['코로나 변이 뉴스는 며칠 전부터 나왔다.', '다들 크게 신경 쓰지 않았다.'],
+  ['어젯밤부터 뉴스 내용이 바뀌었다.', '이번 변이에 걸리면 고열이 나고, 열이 내린 뒤에는 옆 사람을 문다고 했다.'],
+  ['오전 수업은 전부 휴강됐다.', '단톡방은 다들 좋아하다가 10분쯤 지나서 아무도 말을 안 했다.', '생활관 안내 방송은 한 번 나오고 더 안 나왔다.'],
+  ['우리 방은 TIP 생활관 912호다.', '문을 잠그고 먹을 걸 세어 봤다.', '물 네 병, 컵라면 여섯 개, 즉석밥 세 개가 있다.'],
+  ['같은 방 선호는 5층 연구소에서 알바를 한다.', '별명은 유사뿐이다. 지금은 휴학 중이다.', '어젯밤에 연구소에 내려갔는데 아직 안 올라왔고, 카톡도 안 읽는다.'],
+  ['이걸로는 며칠 못 버틴다.', '선호도 찾을 겸 내려가 보기로 했다.'],
 ];
 let storyI = 0;
 function showStory() {
@@ -4951,7 +5034,7 @@ function nextStory() {
   $('intro').style.display = 'none'; started = true;
   if (CARDS && CARDS.e2) { CARDS = null; S.fl.act2 = 0; toast('신림 편이 아직 없어서 출발 직전으로 돌려놨다. 신림 편이 생기면 여기서 정왕동은 끝이다.', 6500); }
   else if (CARDS) { CARDS = null; toast('폰의 지도 앱을 열면 정왕역과 들를 만한 곳이 보인다. 밖에도 감염자가 있다.', 5200); }
-  else { logAdd('개강 첫날인데 휴강. 일단 912호 문 잠금.'); toast('가방을 열어 가진 것을 확인하고, 방 안을 뒤져 보자. 목표는 화면 위에 있다.', 3600); }
+  else { logAdd('개강 첫날인데 휴강됐다. 912호 문을 잠갔다.'); toast('가방을 열어 가진 것을 확인하고, 방 안을 뒤져 보자. 목표는 화면 위에 있다.', 3600); }
   save();
 }
 $('intro').addEventListener('click', e => { if (e.target.id === 'skip') { storyI = (CARDS || STORY).length; } nextStory(); });
@@ -4978,7 +5061,7 @@ function resume(d) {
 /* ---------- 루프 ---------- */
 let last = 0, saveT = 0;
 function frame(t) {
-  const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t;
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016); last = t; bgmTick(dt);
   if (started && !mapOpen && !talkOpen()) {
    if (!sheetOpen) {
     let ix = jx, iy = jy;
@@ -5039,7 +5122,7 @@ function boot(saved) {
       if (q.get('fl')) { S.floor = isNaN(+q.get('fl')) ? q.get('fl') : +q.get('fl'); buildFloor(); initZoms(); pl.x = +q.get('x') || 17.5; pl.y = +q.get('y') || 7.5; camX = pl.x; camY = pl.y; for (const d of IN.doors) if (q.get('door')) d.st = 'open'; }
       if (q.get('sms')) showSms(EVENTS[0].sms);
       if (q.get('play') === '3') runBot3(); else if (q.get('play') === '2') runBot2(q.get('calm')); else if (q.get('play')) runBot(q.get('calm'));
-      if (q.get('ph')) { S.log.push([0, 520, '개강 첫날, 휴강. 912호 문을 잠갔다.'], [0, 545, '기록을 주웠다: 선호의 포스트잇'], [0, 610, FLAVOR[8]], [0, 640, FLAVOR[7]]); S.notes.post = 1; S.notes.ra = 1; if (q.get('ph') === '2') readNote('lab'); else togglePhone(); }
+      if (q.get('ph')) { S.log.push([0, 520, '개강 첫날인데 휴강됐다. 912호 문을 잠갔다.'], [0, 545, '기록을 주웠다: 선호의 포스트잇'], [0, 610, FLAVOR[8]], [0, 640, FLAVOR[7]]); S.notes.post = 1; S.notes.ra = 1; if (q.get('ph') === '2') readNote('lab'); else togglePhone(); }
       if (q.get('zom')) { zoms.length = 0; zoms.push({ x: pl.x + 2.5, y: pl.y, hp: 100 }, { x: pl.x - 3, y: pl.y, hp: 100 }); initZoms(); zoms[0].dir = 4; zoms[1].dir = 7; if (q.get('zom') === '2') { for (const z of zoms) z.stun = 99; } S.inf = 23; S.hp = 52; }
       if (q.get('sim')) {                                // 규칙 점검: 붙어서 맞기, 밀치기, 무기로 쓰러뜨리기, 뒤지기, 치료제
         const log = []; S.inv.push('pan', 'sanitizer', 'sample', 'sample', 'sample', 'sample'); S.inf = 0; S.hp = 100;

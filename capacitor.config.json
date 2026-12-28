@@ -1,0 +1,12 @@
+{
+  "appId": "com.bangchanwoo.hugang",
+  "appName": "휴강",
+  "webDir": "www",
+  "backgroundColor": "#f3f0e8",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false,
+    "backgroundColor": "#f3f0e8"
+  }
+}

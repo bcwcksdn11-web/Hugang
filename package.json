@@ -1,0 +1,17 @@
+{
+  "name": "hugang",
+  "version": "0.40.0",
+  "private": true,
+  "description": "휴강 - 아이폰 앱(TestFlight)용 껍데기. 게임 본체는 index.html, game.js, map.json, snd/, bgm/",
+  "scripts": {
+    "www": "rm -rf www && mkdir www && cp -r index.html game.js map.json manifest.json icon.svg snd bgm www/",
+    "ios:sync": "npm run www && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/ios": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

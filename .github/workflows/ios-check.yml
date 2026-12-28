@@ -20,4 +20,19 @@ jobs:
           xcodebuild -version
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -40
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -40
+      - name: 시뮬레이터에서 켜 보고 화면 찍기
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          DEV=$(xcrun simctl list devices available | grep -E 'iPhone 1[5-7]( Pro)? \(' | head -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          echo "simulator $DEV"; xcrun simctl list devices available | grep "$DEV"
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl launch "$DEV" com.bangchanwoo.hugang
+          mkdir shots; sleep 25; xcrun simctl io "$DEV" screenshot shots/1-launch.png
+          sleep 25; xcrun simctl io "$DEV" screenshot shots/2-later.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-shots
+          path: shots
